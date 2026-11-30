@@ -7,20 +7,17 @@ import org.springframework.stereotype.Component;
 
 @Component
 @EnableScheduling
-@ConditionalOnProperty(
-        name = "incident.notification.scheduling-enabled",
-        havingValue = "true"
-)
+@ConditionalOnProperty(name = "incident.notification.scheduling-enabled", havingValue = "true")
 public class NotificationScheduler {
 
-    private final NotificationDispatcher dispatcher;
+  private final NotificationDispatcher dispatcher;
 
-    public NotificationScheduler(NotificationDispatcher dispatcher) {
-        this.dispatcher = dispatcher;
-    }
+  public NotificationScheduler(NotificationDispatcher dispatcher) {
+    this.dispatcher = dispatcher;
+  }
 
-    @Scheduled(fixedDelayString = "${incident.notification.poll-delay-ms:1000}")
-    public void dispatchNextNotification() {
-        dispatcher.dispatchOne();
-    }
+  @Scheduled(fixedDelayString = "${incident.notification.poll-delay-ms:1000}")
+  public void dispatchNextNotification() {
+    dispatcher.dispatchOne();
+  }
 }

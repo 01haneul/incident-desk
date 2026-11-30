@@ -1,5 +1,7 @@
 package io.github.haneul.incidentdesk.incident;
 
+import io.github.haneul.incidentdesk.notification.NotificationType;
+import io.github.haneul.incidentdesk.security.OperatorDirectory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -7,81 +9,104 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class IncidentStatusService {
 
-    private final IncidentRepository incidentRepository;
+  private final IncidentRepository incidents;
+  private final OperatorDirectory operators;
 
-    public IncidentStatusService(IncidentRepository incidentRepository) {
-        this.incidentRepository = incidentRepository;
+  public IncidentStatusService(IncidentRepository incidents, OperatorDirectory operators) {
+    this.incidents = incidents;
+    this.operators = operators;
+  }
+
+  public String acknowledge(Long incidentId, String actorKey) {
+    // 같은 상태로의 재요청도 현재 담당자인지 확인한다.
+    return transition(incidentId, actorKey, IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED)
+        .name();
+  }
+
+  public String resolve(Long incidentId, String actorKey) {
+    return transition(incidentId, actorKey, IncidentStatus.ACKNOWLEDGED, IncidentStatus.RESOLVED)
+        .name();
+  }
+
+  public void assign(Long incidentId, String actorKey) {
+    requireKnown(actorKey);
+
+    int updated = incidents.assignIfUnassigned(incidentId, actorKey, IncidentStatus.OPEN);
+
+    if (updated == 1) {
+      incidents.insertPendingNotification(incidentId, actorKey, NotificationType.ASSIGNED.name());
+
+      incidents.insertHistory(incidentId, IncidentAction.ASSIGNED.name(), null, actorKey, actorKey);
+      return;
     }
 
-    public String acknowledge(Long incidentId) {
-        return transition(incidentId, "OPEN", "ACKNOWLEDGED");
+    Incident incident = find(incidentId);
+
+    if (incident.getStatus() == IncidentStatus.OPEN && actorKey.equals(incident.getAssigneeKey())) {
+      return;
     }
 
-    public String resolve(Long incidentId) {
-        return transition(incidentId, "ACKNOWLEDGED", "RESOLVED");
+    requireOwner(incident, actorKey);
+    throw new IncidentStatusConflictException();
+  }
+
+  public void transfer(Long incidentId, String actorKey, String nextAssignee) {
+    requireKnown(actorKey);
+    requireKnown(nextAssignee);
+
+    int updated =
+        incidents.transferIfOpenAndAssignedTo(
+            incidentId, actorKey, nextAssignee, IncidentStatus.OPEN);
+
+    if (updated == 1) {
+      incidents.insertPendingNotification(
+          incidentId, nextAssignee, NotificationType.TRANSFERRED.name());
+
+      incidents.insertHistory(
+          incidentId, IncidentAction.TRANSFERRED.name(), actorKey, nextAssignee, actorKey);
+      return;
     }
 
-    public void assign(Long incidentId, String assigneeKey) {
-                if (incidentRepository.assignIfUnassigned(incidentId, assigneeKey) == 1) {
-            incidentRepository.insertPendingNotification(
-                    incidentId, assigneeKey, "ASSIGNED"
-            );
-            incidentRepository.insertHistory(
-                    incidentId, "ASSIGNED", null, assigneeKey
-            );
-            return;
-        }
+    requireOwner(find(incidentId), actorKey);
+    throw new IncidentStatusConflictException();
+  }
 
-    Incident incident = incidentRepository.findById(incidentId)
-        .orElseThrow(IncidentNotFoundException::new);
+  private IncidentStatus transition(
+      Long incidentId, String actorKey, IncidentStatus expected, IncidentStatus target) {
+    requireKnown(actorKey);
 
-        if ("OPEN".equals(incident.getStatus())
-                && assigneeKey.equals(incident.getAssigneeKey())) {
-            return;
-        }
+    int updated = incidents.updateStatusIfCurrent(incidentId, expected, target, actorKey);
 
-        throw new IncidentStatusConflictException();
+    if (updated == 1) {
+      incidents.insertHistory(incidentId, target.name(), null, null, actorKey);
+      return target;
     }
 
-    public void transfer(Long incidentId, String currentAssignee, String nextAssignee) {
-        int updated = incidentRepository.transferIfOpenAndAssignedTo(
-                incidentId,
-                currentAssignee,
-                nextAssignee
-        );
+    Incident incident = find(incidentId);
 
-               if (updated == 1) {
-            incidentRepository.insertPendingNotification(
-                    incidentId, nextAssignee, "TRANSFERRED"
-            );
-            incidentRepository.insertHistory(
-                    incidentId, "TRANSFERRED", currentAssignee, nextAssignee
-            );
-            return;
-        }
+    // 同じ状態への再要求でも担当者を確認する。
+    requireOwner(incident, actorKey);
 
-        if (!incidentRepository.existsById(incidentId)) {
-            throw new IncidentNotFoundException();
-        }
-
-        throw new IncidentStatusConflictException();
-    }    
-
-    private String transition(Long incidentId, String expected, String target) {
-        if (incidentRepository.updateStatusIfCurrent(incidentId, expected, target) == 1) {
-            incidentRepository.insertHistory(incidentId, target, null, null);
-            return target;
-        }
-
-        String current = incidentRepository.findById(incidentId)
-                .orElseThrow(IncidentNotFoundException::new)
-                .getStatus();
-
-        // 이미 목표 상태라면 같은 요청을 다시 보내도 성공으로 처리한다.
-        if (target.equals(current)) {
-            return current;
-        }
-
-        throw new IncidentStatusConflictException();
+    if (incident.getStatus() == target) {
+      return target;
     }
+
+    throw new IncidentStatusConflictException();
+  }
+
+  private Incident find(Long incidentId) {
+    return incidents.findById(incidentId).orElseThrow(IncidentNotFoundException::new);
+  }
+
+  private void requireKnown(String actorKey) {
+    if (!operators.contains(actorKey)) {
+      throw new UnknownOperatorException();
+    }
+  }
+
+  private void requireOwner(Incident incident, String actorKey) {
+    if (!actorKey.equals(incident.getAssigneeKey())) {
+      throw new IncidentAccessDeniedException();
+    }
+  }
 }

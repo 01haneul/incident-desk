@@ -1,198 +1,131 @@
 # Incident Desk 인수인계
-작성일: 2026-11-26
 
-최종 갱신일 2026-11-27
+최종 갱신일: 2026-11-30
 
-## 가장 최근 중단 지점
+## 현재 진행 상태
 
+- 장애 이벤트 접수, 재전송 처리, OPEN 사건 연결을 구현했다.
 - 사건 배정·인계·확인·해결과 대응 이력 조회를 구현했다.
-- 로컬 서버의 실제 HTTP 응답과 개발 DB를 대조했다. 중복 확인 요청과 거절된 인계는 이력을 추가하지 않았고, `afterId` 조회는 지정한 번호 이후의 이력만 반환했다.
-- 알림 전송 실패 후 두 번째 시도에서 수신 성공과 개발 DB의 `SENT` 상태를 확인했다.
-- `.\gradlew.bat test --rerun-tasks --console=plain` 실행 결과는 `BUILD SUCCESSFUL`이었다.
-- 상세 검증 결과는 [검증 기록](verification.md)에 있다.
-- 빈 MySQL 환경에서 최초 설치, 이벤트 접수·조회·저장, 전체 테스트를 검증했다. 상세 결과는 [검증 기록](verification.md)에 있다.
+- 사건 상태·이력 동작·알림 상태·알림 유형을 enum으로 정의했다.
+- 사건 API에 운영자 인증을 적용하고, 상태 변경에 현재 담당자 권한을 검사한다.
+- 알림 선점, 외부 HTTP 전송, 결과 저장을 별도 경계로 분리했다.
+- 접수 receive/create는 각각 4개 인자의 메서드 하나로 통일했다.
+- Result와 이벤트·요청 객체의 호환용 생성자를 제거하고 호출 테스트를 갱신했다.
+- 수정본 검증 환경에서 spotlessApply check가 성공했다. 전체 108건, 실패·오류·건너뜀 0건이다.
+- 사용자 PC에서는 직전 단계의 전체 108건 통과를 확인했다. 이번 호환 코드 제거분은 적용 후 재확인해야 한다.
+- 이번 수정분의 원격 저장 여부는 별도로 확인해야 한다.
 
-## 프로젝트와 환경
+## 프로젝트와 실행 환경
 
-- 백엔드 포트폴리오 프로젝트: incident-desk
-- GitHub: https://github.com/01haneul/incident-desk
-- 브랜치: main
-- 사용자 PC 경로: C:\Users\smhrd\Desktop\incident-desk
-- Windows PowerShell 5.1, VS Code, MySQL Workbench 사용
-- Java 21, Spring Boot 4.2.0, Spring Data JPA, MySQL 8.0.46
-- 서버 주소: http://127.0.0.1:8081
-- 개발 DB: incident_desk
-- 테스트 DB: incident_desk_test
-- 앱 계정: incident_app
-- DB 생성과 테이블 변경은 Workbench의 root 연결에서 실행한다.
-- 앱 계정에는 데이터 조회·저장·수정·삭제 권한만 부여했다.
+- 저장소: https://github.com/01haneul/incident-desk
+- Java 21, Spring Boot 4.2.0, Gradle Wrapper 사용
+- MySQL 8.0.46, Spring Data JPA와 JdbcTemplate 사용
+- 로컬 서버: http://127.0.0.1:8081
+- 개발 DB: incident_desk / 테스트 DB: incident_desk_test
+- 애플리케이션 DB 계정: incident_app
+- DB 구조 변경은 관리자 계정으로 수행한다.
+- database의 001~008 SQL로 구조를 관리한다. 기존 DB는 아직 적용하지 않은 변경만 확인해서 적용한다.
 
-## 실행 설정과 비밀값
+## 서비스의 의미와 식별 기준
 
-- DB_PASSWORD: incident_app의 MySQL 비밀번호
-- INGESTION_API_KEY: 이벤트 접수 인증 키
-- 실제 값은 환경 변수로 관리한다.
-- 실제 비밀번호나 API 키를 채팅·소스·문서에 기록하지 않는다.
-- 환경 변수는 실행하는 PowerShell 세션에서 설정해야 한다.
-- Start-Process로 연 CMD는 부모 PowerShell의 환경 변수를 전달받는다.
-- 새 PowerShell을 열거나 기존 터미널을 닫으면 다시 설정해야 할 수 있다.
+외부 감시 시스템의 장애 알림을 받아 담당자가 대응할 사건으로 관리한다. 시연 데이터는 직접 만든 가상 알림이며, 이 서버가 결제 시스템의 장애를 직접 감지하거나 복구하지는 않는다.
 
-최근 서버 실행 실패는 원래 PowerShell에 DB_PASSWORD가 없었던 상태에서
-발생했다. API 키는 설정돼 있었다. DB 비밀번호를 입력하고 새 CMD를 열어
-서버를 다시 실행한 후 Started IncidentDeskApplication을 확인했다.
+| 값 | 역할 |
+| --- | --- |
+| serviceKey | 알림을 보낸 서비스 식별 |
+| externalEventId | 같은 알림의 재전송 식별 |
+| incidentKey | 여러 알림을 같은 장애 유형으로 연결 |
 
-## 서비스의 의미
+- 재전송 기준은 serviceKey + externalEventId다. 제목이나 incidentKey가 다르면 409 EVENT_ID_CONFLICT다.
+- 사건 연결 기준은 serviceKey + incidentKey + OPEN 상태다. 사건의 대표 제목과 생성 시각은 유지한다.
+- 외부 번호가 없으면 새 이벤트를 생성한다. 사건 연결 키가 있으면 기존 OPEN 사건에 연결할 수 있다.
+- 사건 연결 키가 없으면 새 사건을 생성한다. 동일 이벤트의 재전송은 기존 접수 결과를 반환한다.
+- 새 사건 생성은 201, 기존 사건 연결과 동일 이벤트 재전송은 200이다.
 
-- 외부 감시 시스템에서 장애 알림을 받아 사건으로 관리하는 서버다.
-- 현재 테스트 알림은 우리가 직접 만든 가상 데이터다.
-- 이 서버가 실제 결제 서비스 장애를 직접 감지하는 기능은 없다.
-- 이벤트는 수신한 개별 알림이고, 사건은 담당자가 대응할 관리 단위다.
+## 인증과 사건 변경 규칙
 
-## 구현된 기능
+- POST /api/events는 X-API-Key로 수집 요청을 인증한다.
+- /api/incidents/**는 운영자 Bearer 토큰으로 인증한다.
+- 운영자는 oncall-01과 oncall-02이며 서로 다른 비밀 토큰을 사용한다.
+- 요청자 신원은 검증한 토큰으로 결정한다. 임의 요청자 헤더나 본문 값을 신원으로 사용하지 않는다.
+- 담당자 배정은 본인에게만 가능하다. 인계·확인·해결은 현재 담당자만 가능하다.
+- 상태 변경은 OPEN → ACKNOWLEDGED → RESOLVED다. DB 변경에도 현재 상태와 담당자 조건을 포함한다.
+- 성공한 변경의 actor_key를 대응 이력에 기록한다.
+- 인증된 운영자 간 서비스별 조회 권한 분리는 현재 범위에 포함하지 않는다.
 
-- POST /api/events: 입력 검증과 이벤트 접수
-- GET /api/incidents/{incidentId}: 사건 상세 조회
-- GET /api/health: 서버 응답 확인
-- 공통 오류 응답과 내부 오류 정보 노출 방지
-- 사건과 이벤트 저장의 트랜잭션 및 실패 롤백
-- 동일 이벤트 재전송 방지
-- 이벤트 접수 API 키 인증
-- 반복 이벤트의 OPEN 사건 연결 로직 및 HTTP 연결
+## 주요 API
 
-인증은 POST /api/events의 X-API-Key 헤더에 적용한다.
-사건 조회 API의 운영자 인증은 후속 작업이다.
-서버는 로컬 주소에 바인딩하며 외부 배포 검증은 하지 않았다.
+- GET /api/health
+- POST /api/events
+- GET /api/incidents/{incidentId}
+- GET /api/incidents/{incidentId}/history?afterId=0
+- POST /api/incidents/{incidentId}/assign
+- POST /api/incidents/{incidentId}/transfer
+- POST /api/incidents/{incidentId}/acknowledge
+- POST /api/incidents/{incidentId}/resolve
 
-## 세 가지 식별자의 차이
+## 접수 코드의 경계
 
-- serviceKey: 어느 서비스인지 식별
-- externalEventId: 개별 알림의 재전송 식별
-- incidentKey: 같은 사건으로 묶을 장애 유형 식별
+- EventController는 receive(serviceKey, title, externalEventId, incidentKey)를 호출한다.
+- EventIngestionService는 재전송 판단과 충돌 복구를 조정하며 외부 트랜잭션에서 호출할 수 없다.
+- EventCreationService.create는 조회·사건 생성·이벤트 저장을 하나의 트랜잭션으로 처리한다.
+- 저장 실패가 롤백된 뒤 재전송 여부를 다시 확인한다. OPEN 사건 유니크 충돌에 한해서 한 번 재시도한다.
+- Result는 receipt, created, incidentCreated를 명시적으로 받는다.
+- Event의 protected 기본 생성자는 JPA용으로 유지한다.
 
-재전송 식별 기준:
-serviceKey + externalEventId
+## 알림 처리와 한계
 
-사건 연결 기준:
-serviceKey + incidentKey + OPEN 상태
+1. 사건 변경·이력·PENDING 알림을 함께 커밋한다.
+2. 짧은 트랜잭션으로 선점 토큰·만료 시각·시도 횟수를 기록하고 커밋한다.
+3. 트랜잭션 없이 HTTP를 전송한다.
+4. 별도 트랜잭션에서 유효한 선점 토큰과 만료 조건을 확인해 결과를 기록한다.
 
-incidentKey가 없거나 null이면 기존처럼 새 사건을 생성한다.
-단, 동일 이벤트 재전송이면 기존 결과를 반환한다.
+- 선점은 최대 3회이며, 전송 전에 중단돼도 횟수를 사용한다.
+- 만료된 선점은 다시 처리할 수 있다. 이전 작업자의 늦은 결과가 새 선점 결과를 덮어쓰지 못한다.
+- HTTP 성공 직후 중단되면 재전송될 수 있다. 동일 알림 ID를 Idempotency-Key로 전달하며 수신 측의 영속 중복 제거가 필요하다.
+- SENT는 수신 서버의 2xx와 결과 저장 성공을 뜻한다. 실제 메일·SMS 도착과 정확히 한 번 전달은 보장하지 않는다.
+- 자세한 설계와 검증 조건은 [알림 처리 문서](notifications.md)에 있다.
 
-externalEventId가 없으면 매번 새 이벤트를 생성하지만,
-incidentKey가 있으면 같은 OPEN 사건에 연결할 수 있다.
+## 실행과 검증
 
-같은 외부 이벤트 번호에 제목 또는 incidentKey를 변경하면
-409 EVENT_ID_CONFLICT로 거절한다.
+서버 실행에 필요한 환경 변수:
 
-## 사건 연결 규칙과 응답
+- DB_PASSWORD
+- INGESTION_API_KEY
+- OPERATOR_ONCALL_01_TOKEN
+- OPERATOR_ONCALL_02_TOKEN
 
-- 서로 다른 이벤트도 연결 기준이 같으면 같은 OPEN 사건에 연결한다.
-- 새 이벤트의 제목이 달라도 연결할 수 있다.
-- 사건의 대표 제목과 생성 시각은 최초 값을 유지한다.
-- 각 이벤트에는 접수 당시 제목과 incidentKey를 보관한다.
+실제 비밀값은 소스·문서·명령 출력에 기록하지 않는다. 서버를 실행할 터미널에 설정한다.
 
-성공 응답 필드:
-eventId, incidentId, status, receivedAt,
-eventCreated, incidentCreated
+프로젝트 루트 PowerShell에서:
 
-- 새 사건과 이벤트 생성: 201, true / true
-- 기존 사건에 새 이벤트 추가: 200, true / false
-- 동일 이벤트 재전송: 200, false / false
-- Location: /api/incidents/{incidentId}
+```powershell
+.\gradlew.bat spotlessApply
+.\gradlew.bat check
+Start-Process .\build\reports\tests\test\index.html
+```
 
-## DB와 주요 코드
+테스트는 MySQL의 incident_desk_test와 DB_PASSWORD를 사용한다. 인증 테스트에는 테스트 전용 토큰이 설정돼 있다.
 
-SQL 변경 파일:
-- database/001_create_incidents_and_events.sql
-- database/002_create_test_database.sql
-- database/003_add_external_event_id.sql
-- database/004_add_incident_grouping.sql
+서버 실행은 별도로 수행한다.
 
-004는 개발 DB와 테스트 DB에 적용했다.
-두 DB의 새 유니크 인덱스가 생성된 것을 화면으로 확인했다.
+```powershell
+.\gradlew.bat bootRun
+```
 
-추가 컬럼:
-- incidents.incident_key: 선택 입력, ASCII 대소문자 구분
-- incidents.active_incident_key: DB가 자동 계산하는 STORED 생성 컬럼
-- events.incident_key: 접수 당시 연결 키
+Started IncidentDeskApplication 로그로 서버 시작을 확인한다. 테스트 성공과 서버 시작은 구분한다.
 
-active_incident_key는 OPEN일 때 incident_key이고 그 외에는 NULL이다.
+## 검증 범위와 다음 작업
 
-제약조건:
-- uk_events_service_external:
-  events(service_key, external_event_id)
-- uk_incidents_service_active:
-  incidents(service_key, active_incident_key)
+- 입력·응답 계약은 MockMvc와 서비스 대역으로 검사한다.
+- 인증 필터 검사는 실제 필터를 포함한다. 권한·저장·동시성·롤백·알림 선점 검사는 실제 MySQL을 사용한다.
+- 알림 HTTP 검사는 로컬 수신 서버를 사용한다. 실제 외부 메일·SMS 제공자는 연결하지 않았다.
+- 부하 성능 측정, 실제 OS 강제 종료, 외부 배포 검증은 수행하지 않았다.
+- 다음 작업은 Docker Compose 실행 환경, GitHub Actions, 최종 실행 문서와 검증 기록 정리다.
+## 2026-11-30 작업 종료 지점
 
-IncidentRepository는 native SQL로 service_key와 active_incident_key를 조회한다.
-active_incident_key는 Java 엔티티의 쓰기 필드로 매핑하지 않았다.
-
-EventCreationService:
-- 기존 create 3인자 메서드는 유지했다.
-- 새 create 4인자 메서드는 사건 연결을 지원한다.
-- 실제 조회와 저장은 하나의 트랜잭션에서 처리한다.
-- package-private findOpenIncident 메서드가 있다.
-
-EventIngestionService:
-- Propagation.NEVER로 외부 트랜잭션 진입을 제한한다.
-- 기존 receive 2·3인자 메서드를 유지했다.
-- 새 receive 4인자는 마지막 인자로 incidentKey를 받는다.
-- 저장 서비스의 롤백이 끝난 뒤 재전송 여부를 다시 확인한다.
-- OPEN 사건 유니크 충돌로 확인된 경우에만 한 번 재시도한다.
-- Hibernate ConstraintViolationException의 제약조건 이름을 확인한다.
-- Result.created는 이벤트 생성 여부다.
-- Result.incidentCreated는 사건 생성 여부다.
-- Receipt는 기존 4개 필드를 유지했다.
-
-EventController:
-- incidentKey가 null이면 기존 receive 3인자를 호출한다.
-- 값이 있으면 receive 4인자를 호출한다.
-- EventCreateResponse로 생성 여부 두 필드를 함께 응답한다.
-- HTTP 상태는 incidentCreated를 기준으로 결정한다.
-
-## 검증된 범위
-
-- 기존 접수·조회·입력 검증·인증·재전송 테스트 성공
-- 사건 연결 서비스 테스트 4건 성공
-- 사건 연결 동시 접수 테스트 2건 성공
-- 사건 연결 HTTP 테스트를 추가한 전체 테스트 명령 성공
-
-동시 접수 테스트는 실제 MySQL에서 서비스 호출 두 개를 사용한다.
-두 요청 모두 사건 없음 조회를 끝낸 뒤 저장하도록 시점을 조절했다.
-
-- 서로 다른 이벤트 번호: 사건 1건, 이벤트 2건
-- 같은 이벤트 번호: 사건 1건, 이벤트 1건
-
-HTTP 테스트는 MockMvc와 서비스 대역을 사용한다.
-실제 HTTP 서버에 대한 동시 부하나 성능 측정 결과는 없다.
-
-## 완료 판정
-
-최초 요구사항과 검증 기록을 대조해 단일 조직의 로컬 백엔드 범위를 완료했다. 운영자 인증, 서비스별 권한 분리, 외부 배포는 후속 범위다.
-
-## 후속 기능
-
-- 사건 확인과 해결 상태 변경
-- 담당자 배정과 미확인 사건의 담당자 전환
-- 알림 전송과 실패 재시도
-- 대응 이력 조회
-- 운영자 인증과 서비스별 권한
-- 새 환경 설치 절차 및 외부 배포 검증
-
-## 후속 범위
-
-- 운영자 인증과 서비스별 권한은 후속 기능이다.
-- 외부 배포 환경에서의 검증은 아직 수행하지 않았다.
-
-## 진행 방식
-
-- 모든 설명은 한국어로 한다.
-- 사용자가 직접 Windows PC에서 파일을 수정하고 실행한다.
-- SQL은 Workbench, 명령은 PowerShell, Java는 파일 경로를 명확히 구분한다.
-- 기존 파일 교체와 새 파일 생성을 구분한다.
-- 코드 수정은 부분 조각보다 전체 파일 내용을 선호한다.
-- main과 test 파일 위치를 특히 명확히 안내한다.
-- 작업 목적, 실행 방법, 성공 기준을 설명한다.
-- 컴파일·테스트·서버 시작·실제 HTTP·DB 검증 결과를 구분한다.
-- 확인하지 않은 결과는 완료로 기록하지 않는다.
-- 기존 구현을 다시 만들지 말고 최신 코드부터 읽는다.
+- 상태 enum, 운영자 인증·담당자 권한, 알림 전송 분리, 호환 코드 정리를 적용했다.
+- Docker Desktop 설치와 명령 연결을 확인했다.
+- Docker MySQL 8.0.46이 127.0.0.1:3307에서 healthy 상태로 기동했다.
+- Docker DB 대상 전체 테스트 결과는 아직 대화에서 확인하지 않았다.
+- 다음 작업: 전체 테스트 확인 → GitHub Actions 연결 → README와 검증 문서 정리.

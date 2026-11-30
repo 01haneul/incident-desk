@@ -1,8 +1,5 @@
 package io.github.haneul.incidentdesk.event;
 
-import java.time.LocalDateTime;
-import java.util.Objects;
-
 import io.github.haneul.incidentdesk.incident.Incident;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -13,6 +10,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+import java.util.Objects;
 
 // 이벤트 접수 당시의 정보와 사건 연결 키를 보관한다.
 // externalEventId는 재전송 식별, incidentKey는 사건 연결에 사용한다.
@@ -20,102 +19,72 @@ import jakarta.persistence.Table;
 @Table(name = "events")
 public class Event {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "incident_id", nullable = false)
-    private Incident incident;
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @JoinColumn(name = "incident_id", nullable = false)
+  private Incident incident;
 
-    @Column(name = "service_key", nullable = false, length = 100)
-    private String serviceKey;
+  @Column(name = "service_key", nullable = false, length = 100)
+  private String serviceKey;
 
-    @Column(name = "external_event_id", length = 100)
-    private String externalEventId;
+  @Column(name = "external_event_id", length = 100)
+  private String externalEventId;
 
-    @Column(name = "incident_key", length = 100)
-    private String incidentKey;
+  @Column(name = "incident_key", length = 100)
+  private String incidentKey;
 
-    @Column(nullable = false, length = 200)
-    private String title;
+  @Column(nullable = false, length = 200)
+  private String title;
 
-    @Column(name = "received_at", nullable = false)
-    private LocalDateTime receivedAt;
+  @Column(name = "received_at", nullable = false)
+  private LocalDateTime receivedAt;
 
-    protected Event() {
-    }
+  protected Event() {}
 
-    // 기존 호출 방식 유지: 외부 이벤트 번호와 사건 연결 키 없음
-    public Event(
-            Incident incident,
-            String serviceKey,
-            String title,
-            LocalDateTime receivedAt
-    ) {
-        this(incident, serviceKey, title, receivedAt, null, null);
-    }
+  // 외부 이벤트 번호와 사건 연결 키를 모두 포함
+  public Event(
+      Incident incident,
+      String serviceKey,
+      String title,
+      LocalDateTime receivedAt,
+      String externalEventId,
+      String incidentKey) {
+    this.incident = Objects.requireNonNull(incident);
+    this.serviceKey = Objects.requireNonNull(serviceKey);
+    this.title = Objects.requireNonNull(title);
+    this.receivedAt = Objects.requireNonNull(receivedAt);
+    this.externalEventId = externalEventId;
+    this.incidentKey = incidentKey;
+  }
 
-    // 기존 호출 방식 유지: 외부 이벤트 번호만 포함
-    public Event(
-            Incident incident,
-            String serviceKey,
-            String title,
-            LocalDateTime receivedAt,
-            String externalEventId
-    ) {
-        this(
-                incident,
-                serviceKey,
-                title,
-                receivedAt,
-                externalEventId,
-                null
-        );
-    }
+  public Long getId() {
+    return id;
+  }
 
-    // 외부 이벤트 번호와 사건 연결 키를 모두 포함
-    public Event(
-            Incident incident,
-            String serviceKey,
-            String title,
-            LocalDateTime receivedAt,
-            String externalEventId,
-            String incidentKey
-    ) {
-        this.incident = Objects.requireNonNull(incident);
-        this.serviceKey = Objects.requireNonNull(serviceKey);
-        this.title = Objects.requireNonNull(title);
-        this.receivedAt = Objects.requireNonNull(receivedAt);
-        this.externalEventId = externalEventId;
-        this.incidentKey = incidentKey;
-    }
+  public Incident getIncident() {
+    return incident;
+  }
 
-    public Long getId() {
-        return id;
-    }
+  public String getServiceKey() {
+    return serviceKey;
+  }
 
-    public Incident getIncident() {
-        return incident;
-    }
+  public String getExternalEventId() {
+    return externalEventId;
+  }
 
-    public String getServiceKey() {
-        return serviceKey;
-    }
+  public String getIncidentKey() {
+    return incidentKey;
+  }
 
-    public String getExternalEventId() {
-        return externalEventId;
-    }
+  public String getTitle() {
+    return title;
+  }
 
-    public String getIncidentKey() {
-        return incidentKey;
-    }
-
-    public String getTitle() {
-        return title;
-    }
-
-    public LocalDateTime getReceivedAt() {
-        return receivedAt;
-    }
+  public LocalDateTime getReceivedAt() {
+    return receivedAt;
+  }
 }
