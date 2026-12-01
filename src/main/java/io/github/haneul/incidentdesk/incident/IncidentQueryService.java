@@ -40,12 +40,15 @@ public class IncidentQueryService {
       String assigneeKey,
       Instant createdAt) {}
 
-  public List<Summary> list(IncidentStatus status, Boolean unassigned) {
+  public List<Summary> list(IncidentStatus status, Boolean unassigned, long afterId) {
     return jdbc.query(
         """
         SELECT id, service_key, title, status, assignee_key, created_at FROM incidents
         WHERE (? IS NULL OR status = ?)
           AND (? IS NULL OR (assignee_key IS NULL) = ?)
+          AND (? = 0 OR (created_at, id) > (
+            SELECT c.created_at, c.id FROM incidents c WHERE c.id = ?
+          ))
         ORDER BY created_at, id LIMIT 50
         """,
         (rs, row) ->
@@ -59,7 +62,9 @@ public class IncidentQueryService {
         status == null ? null : status.name(),
         status == null ? null : status.name(),
         unassigned,
-        unassigned);
+        unassigned,
+        afterId,
+        afterId);
   }
 
   public List<HistoryEntry> getHistory(Long incidentId, long afterId) {

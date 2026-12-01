@@ -30,8 +30,9 @@ public class IncidentController {
   @GetMapping
   public List<IncidentQueryService.Summary> list(
       @RequestParam(required = false) IncidentStatus status,
-      @RequestParam(required = false) Boolean unassigned) {
-    return queries.list(status, unassigned);
+      @RequestParam(required = false) Boolean unassigned,
+      @RequestParam(defaultValue = "0") @PositiveOrZero long afterId) {
+    return queries.list(status, unassigned, afterId);
   }
 
   @GetMapping("/{incidentId}")

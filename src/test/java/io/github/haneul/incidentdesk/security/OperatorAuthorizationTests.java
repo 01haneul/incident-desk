@@ -252,6 +252,20 @@ class OperatorAuthorizationTests {
         .andExpect(jsonPath("$.length()").value(50))
         .andExpect(jsonPath("$[0].title").value("list-0"))
         .andExpect(jsonPath("$[49].title").value("list-49"));
+    Long cursor =
+        jdbc.queryForObject(
+            "SELECT id FROM incidents WHERE service_key = ? AND title = 'list-49'",
+            Long.class,
+            serviceKey);
+    mvc.perform(auth(get("/api/incidents?status=OPEN&unassigned=true&afterId=" + cursor), FIRST))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].title").value("list-50"));
+    mvc.perform(auth(get("/api/incidents?afterId=" + cursor), FIRST))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].title").value("list-50"))
+        .andExpect(jsonPath("$[1].incidentId").value(id));
+    mvc.perform(auth(get("/api/incidents?afterId=-1"), FIRST)).andExpect(status().isBadRequest());
     mvc.perform(auth(get("/api/incidents?status=ACKNOWLEDGED&unassigned=false"), FIRST))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[*].incidentId", org.hamcrest.Matchers.hasItem((int) id)));

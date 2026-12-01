@@ -270,3 +270,5 @@ actionType은 ASSIGNED, TRANSFERRED, ACKNOWLEDGED, RESOLVED다.
 ## 사건 목록
 
 `GET /api/incidents?status=OPEN&unassigned=true`는 운영자 Bearer 토큰이 필요하다(누락 시 401). status와 unassigned는 선택값이다. true는 미배정, false는 배정, 생략은 전체다. createdAt, incidentId 오름차순으로 최대 50개를 JSON 배열로 반환한다. 항목에는 incidentId, serviceKey, title, status, assigneeKey, createdAt이 포함된다.
+
+첫 페이지는 afterId를 생략하거나 0으로 요청한다. 다음 페이지는 같은 필터에 직전 응답의 마지막 incidentId를 afterId로 전달한다. 서버는 해당 사건의 (createdAt, incidentId) 다음부터 반환한다. 빈 배열 또는 50건 미만이면 마지막 페이지다. 음수는 400, 존재하지 않는 양수 커서는 빈 배열이다. 페이지 사이에 배정이나 상태가 바뀌면 다음 조회의 필터 결과도 달라질 수 있다.
