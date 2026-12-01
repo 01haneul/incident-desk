@@ -47,10 +47,10 @@ externalEventId와 incidentKey는 영문 대소문자·숫자·점·밑줄·콜�
 1. 외부 이벤트 번호가 있으면 serviceKey + externalEventId로 기존 이벤트를 찾는다.
 2. 기존 이벤트가 있고 제목과 incidentKey가 같으면 기존 접수 결과를 반환한다.
 3. 제목이나 incidentKey가 다르면 409 EVENT_ID_CONFLICT다.
-4. 새 이벤트이고 incidentKey가 있으면 같은 서비스·연결 키의 OPEN 사건을 찾는다.
-5. 해당 OPEN 사건이 있으면 새 이벤트를 연결하고, 없으면 사건을 생성한다.
+4. 새 이벤트이고 incidentKey가 있으면 같은 서비스·연결 키의 미해결 사건(OPEN 또는 ACKNOWLEDGED)을 찾는다.
+5. 해당 미해결 사건이 있으면 새 이벤트를 연결하고, 없으면 사건을 생성한다.
 
-외부 이벤트 번호가 없으면 매번 새 이벤트를 생성한다. 이때도 incidentKey가 있으면 기존 OPEN 사건에 연결할 수 있다.
+외부 이벤트 번호가 없으면 매번 새 이벤트를 생성한다. 이때도 incidentKey가 있으면 기존 미해결 사건에 연결할 수 있다.
 
 ### 성공 응답
 
@@ -70,7 +70,7 @@ externalEventId와 incidentKey는 영문 대소문자·숫자·점·밑줄·콜�
 | 처리 결과 | HTTP | eventCreated | incidentCreated |
 | --- | --- | --- | --- |
 | 새 사건과 이벤트 생성 | 201 | true | true |
-| 기존 OPEN 사건에 새 이벤트 연결 | 200 | true | false |
+| 기존 미해결 사건에 새 이벤트 연결 | 200 | true | false |
 | 동일 이벤트 재전송 | 200 | false | false |
 
 재전송의 eventId, incidentId, receivedAt은 원래 저장한 값을 사용한다. status는 응답 시 조회한 사건의 상태다.

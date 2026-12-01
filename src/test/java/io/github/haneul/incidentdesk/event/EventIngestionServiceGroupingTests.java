@@ -101,6 +101,40 @@ class EventIngestionServiceGroupingTests {
   }
 
   @Test
+  void groupsAlertsUntilTheIncidentIsResolved() {
+    var first = receive(FIRST_TITLE, "evt-001");
+    Long id = first.receipt().incidentId();
+    incidentStatusService.assign(id, "oncall-01");
+    incidentStatusService.acknowledge(id, "oncall-01");
+
+    var repeated = receive(SECOND_TITLE, "evt-002");
+
+    assertTrue(repeated.created());
+    assertFalse(repeated.incidentCreated());
+    assertEquals(id, repeated.receipt().incidentId());
+    assertEquals("ACKNOWLEDGED", repeated.receipt().status());
+    assertCounts(1, 2);
+
+    var owner =
+        jdbcTemplate.queryForObject(
+            "SELECT assignee_key FROM incidents WHERE id = ?", String.class, id);
+    assertEquals("oncall-01", owner);
+    assertEquals(
+        2,
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM incident_history WHERE incident_id = ?", Integer.class, id));
+
+    incidentStatusService.resolve(id, "oncall-01");
+    var recurrence = receive(SECOND_TITLE, "evt-003");
+
+    assertTrue(recurrence.created());
+    assertTrue(recurrence.incidentCreated());
+    assertNotEquals(id, recurrence.receipt().incidentId());
+    assertEquals("OPEN", recurrence.receipt().status());
+    assertCounts(2, 3);
+  }
+
+  @Test
   void reusesSameEventWithinGroup() {
     var first = receive(FIRST_TITLE, "evt-001");
     var replay = receive(FIRST_TITLE, "evt-001");

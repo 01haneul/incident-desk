@@ -29,6 +29,8 @@
 
 [실제 HTTP 시연 및 DB 검증 기록](docs/verification.md#8-2026-12-01-실제-http-전체-시연)
 
+담당자가 사건을 확인한 뒤에도 같은 장애 키의 새 알림은 기존 사건에 쌓입니다. 사건을 해결한 뒤 같은 장애가 재발하면 새 사건을 엽니다.
+
 ## 핵심 설계
 
 ### 1. 재전송과 장애 재발은 서로 다른 키로 판단합니다
@@ -120,7 +122,7 @@ docker compose up -d --wait --wait-timeout 180 mysql
 docker compose ps
 ```
 
-`mysql`이 `healthy`로 표시되면 DB가 준비된 상태입니다. 최초 빈 볼륨에서는 초기화 스크립트가 개발 DB `incident_desk`와 테스트 DB `incident_desk_test`를 만들고 SQL `001`~`009`을 적용합니다.
+`mysql`이 `healthy`로 표시되면 DB가 준비된 상태입니다. 최초 빈 볼륨에서는 초기화 스크립트가 개발 DB `incident_desk`와 테스트 DB `incident_desk_test`를 만들고 SQL `001`~`010`을 적용합니다.
 
 ### 2. 서버 시작
 

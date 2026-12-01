@@ -58,16 +58,16 @@ erDiagram
 | status | VARCHAR(20) | 불가 | OPEN, ACKNOWLEDGED, RESOLVED |
 | created_at | DATETIME(6) | 불가 | 최초 생성 시각 |
 | incident_key | VARCHAR(100) | 허용 | 사건 연결 키, ASCII 대소문자 구분 |
-| active_incident_key | VARCHAR(100) | 허용 | OPEN 사건의 연결 키를 계산하는 STORED 생성 컬럼 |
+| active_incident_key | VARCHAR(100) | 허용 | 미해결 사건의 연결 키를 계산하는 STORED 생성 컬럼 |
 | assignee_key | VARCHAR(100) | 허용 | 현재 담당자, NULL이면 미배정 |
 
 Java에서는 상태를 IncidentStatus enum으로 관리하고 기존 VARCHAR 컬럼에는 이름을 저장한다.
 
-active_incident_key는 OPEN일 때 incident_key이고 그 외에는 NULL이다. 애플리케이션의 쓰기 필드로 매핑하지 않는다.
+active_incident_key는 OPEN 또는 ACKNOWLEDGED일 때 incident_key이고 그 외에는 NULL이다. 애플리케이션의 쓰기 필드로 매핑하지 않는다.
 
-UNIQUE(service_key, active_incident_key)로 같은 연결 기준의 OPEN 사건을 최대 하나로 제한한다.
+UNIQUE(service_key, active_incident_key)로 같은 연결 기준의 미해결 사건을 최대 하나로 제한한다.
 
-ACKNOWLEDGED·RESOLVED가 되면 해당 연결 키의 새 OPEN 사건을 만들 수 있다.
+ACKNOWLEDGED에서는 연결 키를 유지한다. RESOLVED가 되면 연결 키가 해제되어 이후 재발 시 새 OPEN 사건을 만들 수 있다.
 
 ## 3. events
 
@@ -83,7 +83,7 @@ ACKNOWLEDGED·RESOLVED가 되면 해당 연결 키의 새 OPEN 사건을 만들 
 
 UNIQUE(service_key, external_event_id)로 같은 이벤트의 중복 저장을 제한한다.
 
-external_event_id가 NULL인 행은 여러 개 허용한다. 이 경우 새 이벤트를 저장하되 incident_key에 따라 기존 OPEN 사건에 연결할 수 있다.
+external_event_id가 NULL인 행은 여러 개 허용한다. 이 경우 새 이벤트를 저장하되 incident_key에 따라 기존 미해결 사건에 연결할 수 있다.
 
 events.incident_id의 외래키는 사건 삭제를 RESTRICT한다.
 
@@ -137,7 +137,7 @@ incident_id의 외래키는 사건 삭제 시 CASCADE다.
 | --- | --- | --- |
 | 각 테이블 PRIMARY KEY | id | 식별자 조회 |
 | uk_events_service_external | service_key, external_event_id | 재전송 식별과 중복 제한 |
-| uk_incidents_service_active | service_key, active_incident_key | OPEN 사건 조회와 중복 제한 |
+| uk_incidents_service_active | service_key, active_incident_key | 미해결 사건 조회와 중복 제한 |
 | idx_events_incident_id | incident_id | 사건별 이벤트 접근 |
 | idx_incident_history_order | incident_id, id | 사건별 이력의 커서 조회 |
 | idx_notification_due | status, next_attempt_at, id | 대기 알림 조회 |
@@ -169,5 +169,6 @@ incident_id의 외래키는 사건 삭제 시 CASCADE다.
 | 007 | 대응 이력 |
 | 008 | 수행자·알림 선점·재시도 제약조건 |
 | 009 | 알림 종류를 ASSIGNED·TRANSFERRED로 제한 |
+| 010 | 같은 장애 키의 OPEN·ACKNOWLEDGED 사건을 합쳐 최대 1건으로 제한 |
 
 Docker의 빈 데이터 볼륨 최초 초기화에서 번호순으로 적용한다. 기존 DB의 변경은 이미 적용한 SQL을 확인한 뒤 관리한다.
