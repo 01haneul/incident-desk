@@ -340,3 +340,12 @@ Add-Content -Path '.\docs\verification.md' -Value $entry -Encoding UTF8
 - 새 복제본에서 서버를 8082로 실행했다. 상태 조회는 200, 이벤트 접수는 201, 생성된 사건 상세 조회는 200을 반환했다.
 - 3307 개발 DB에서 이벤트 1번과 사건 1번이 연결된 한 행을 확인했다. 외부 이벤트 번호는 `install-check-001`, 사건 상태는 `OPEN`이었다.
 - 테스트 파일 7개의 DB 포트를 환경 변수로 선택할 수 있게 수정했다. 복제본에 같은 변경을 적용하고 `INCIDENT_TEST_DB_PORT=3307`로 `.\gradlew.bat test --rerun-tasks --console=plain`을 실행해 `BUILD SUCCESSFUL`을 확인했다.
+## Docker DB 대상 전체 테스트 검증 — 2026-12-01
+
+- 환경: Windows, Java 21, Docker MySQL 8.0.46
+- DB 접속: 127.0.0.1:3307 / incident_desk_test
+- 실행 명령: .\gradlew.bat check --rerun-tasks
+- 사용자 확인 결과: BUILD SUCCESSFUL
+- 전체 108건, 실패 0건, 오류 0건, 건너뜀 0건
+- 판정: 로컬 Docker DB 대상 전체 검사 통과
+- GitHub Actions 원격 실행 결과는 별도로 확인한다.
