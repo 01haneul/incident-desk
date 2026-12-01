@@ -35,6 +35,35 @@ class NotificationDispatcherTests {
   @MockitoBean private NotificationSender sender;
 
   @Test
+  void processesOnlyTheConfiguredBatch() {
+    String serviceKey = "batch-" + UUID.randomUUID();
+    try {
+      for (int i = 0; i < 3; i++) {
+        long id =
+            ingestionService
+                .receive(serviceKey, "Batch", "evt-" + i, "key-" + i)
+                .receipt()
+                .incidentId();
+        statusService.assign(id, "oncall-01");
+      }
+      new NotificationScheduler(dispatcher, 2).dispatchNextNotification();
+      assertEquals(
+          2,
+          jdbc.queryForObject(
+              """
+              SELECT COUNT(*) FROM incident_notifications n
+              JOIN incidents i ON i.id = n.incident_id
+              WHERE i.service_key = ? AND n.status = 'SENT'
+              """,
+              Integer.class,
+              serviceKey));
+    } finally {
+      jdbc.update("DELETE FROM events WHERE service_key = ?", serviceKey);
+      jdbc.update("DELETE FROM incidents WHERE service_key = ?", serviceKey);
+    }
+  }
+
+  @Test
   void retriesSameNotificationWhenDueAndMarksItSent() {
     assertEquals("incident_desk_test", jdbc.queryForObject("SELECT DATABASE()", String.class));
 
@@ -62,9 +91,9 @@ class NotificationDispatcherTests {
       long notificationId =
           jdbc.queryForObject(
               """
-          SELECT id FROM incident_notifications
-          WHERE incident_id = ?
-          """,
+              SELECT id FROM incident_notifications
+              WHERE incident_id = ?
+              """,
               Long.class,
               incidentId);
 
@@ -140,9 +169,9 @@ class NotificationDispatcherTests {
       long notificationId =
           jdbc.queryForObject(
               """
-          SELECT id FROM incident_notifications
-          WHERE incident_id = ?
-          """,
+              SELECT id FROM incident_notifications
+              WHERE incident_id = ?
+              """,
               Long.class,
               incidentId);
 
@@ -178,10 +207,10 @@ class NotificationDispatcherTests {
     var row =
         jdbc.queryForMap(
             """
-        SELECT status, attempt_count
-        FROM incident_notifications
-        WHERE id = ?
-        """,
+            SELECT status, attempt_count
+            FROM incident_notifications
+            WHERE id = ?
+            """,
             notificationId);
 
     assertEquals(status, row.get("status"));
