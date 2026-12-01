@@ -4,26 +4,29 @@
 
 장애 이벤트를 접수하고, 담당자의 배정·인계·확인·해결과 알림 재시도를 관리하는 백엔드 서비스다.
 
-## 해결하려는 문제
+## 환불 실패 알림이 두 번 들어오면
 
-- 같은 장애 알림이 반복되면 개별 알림과 대응할 사건을 구분하기 어렵다.
-- 담당자 변경과 사건 상태 변경이 충돌하면 대응 책임과 이력이 어긋날 수 있다.
-- 알림 전송 실패나 처리 중단이 발생했을 때 재시도 상태를 추적해야 한다.
-- 다른 개발 환경에서도 같은 DB 구조와 검증 절차를 재현할 수 있어야 한다.
+결제 서비스가 환불 실패 알림을 보내면 Incident Desk는 **이벤트**를 저장하고, 당직 담당자가 처리할 **사건**을 연다. 이벤트는 개별 알림이고 사건은 담당자가 맡는 작업 단위다.
 
-현재 시연 데이터는 직접 만든 가상 장애 알림이다. 외부 서비스의 장애 감지와 실제 복구 작업은 연동 대상 시스템과 담당자의 역할이다.
+| 요청 상황 | 서버 응답 | 개발 DB에서 확인한 결과 |
+| --- | --- | --- |
+| 첫 환불 실패 알림 | `201 Created` | 이벤트 1건, `OPEN` 사건 1건 생성 |
+| 같은 외부 이벤트 번호와 같은 내용으로 재전송 | `200 OK` | 기존 접수 결과 반환, 이벤트와 사건 수 유지 |
+| 같은 서비스에서 같은 외부 이벤트 번호로 제목만 변경 | `409 EVENT_ID_CONFLICT` | 추가 저장 없이 기존 데이터 유지 |
+| 새 외부 이벤트 번호로 같은 장애를 접수 | `200 OK` | 이벤트 2건이 같은 `OPEN` 사건에 연결 |
+| 사건 해결 후 새 번호로 같은 장애를 접수 | `201 Created` | 새 `OPEN` 사건 생성, 이전 사건의 해결 이력 보존 |
 
-## 구현 범위
+담당자 인계도 같은 방식으로 확인했다. `oncall-01`이 `oncall-02`에게 사건을 넘긴 뒤, 개발 DB에서 현재 담당자와 인계 수행자를 각각 조회했다. 현재 담당자는 `oncall-02`, 인계를 수행한 운영자는 `oncall-01`이었다. 배정·인계 알림 2건은 `PENDING` 상태로 등록됐다. [실제 HTTP 시연과 DB 검증 기록](docs/verification.md#8-2026-12-01-실제-http-전체-시연)
 
-- 장애 이벤트 접수와 입력 검증
-- 외부 이벤트 번호를 기준으로 한 재전송 처리
-- 반복 이벤트의 기존 OPEN 사건 연결
-- 담당자 배정·인계와 사건 확인·해결
-- 인증된 수행자를 포함한 대응 이력 조회
-- 이벤트 수집 API 키와 운영자별 Bearer 토큰 인증
-- 알림 선점·전송·결과 저장 분리와 실패·만료 복구
-- Docker Compose를 통한 MySQL 초기화
-- GitHub Actions의 코드 서식 검사와 전체 테스트
+## 코드 읽는 순서
+
+| 궁금한 점 | 구현 진입점 | 함께 볼 근거 |
+| --- | --- | --- |
+| 같은 장애 알림이 동시에 들어오면 어떻게 한 사건에 연결하는가? | [EventIngestionService](src/main/java/io/github/haneul/incidentdesk/event/EventIngestionService.java) | [동시 접수 테스트](src/test/java/io/github/haneul/incidentdesk/event/EventIngestionServiceGroupingConcurrencyTests.java) · [사건 연결 설계](docs/incident-grouping.md) |
+| 누가 사건을 인계하고 확인·해결할 수 있는가? | [IncidentStatusService](src/main/java/io/github/haneul/incidentdesk/incident/IncidentStatusService.java) | [API 계약](docs/api.md) · [권한 설계](docs/security.md) |
+| 알림 전송에 실패하거나 처리 도중 중단되면 어떻게 복구하는가? | [NotificationDispatcher](src/main/java/io/github/haneul/incidentdesk/notification/NotificationDispatcher.java) | [전송 테스트](src/test/java/io/github/haneul/incidentdesk/notification/NotificationDispatcherTests.java) · [재시도와 복구 설계](docs/notifications.md) |
+
+시연에는 가상 장애 데이터를 사용했다. 실제 HTTP 시연에서는 알림 등록까지 확인했고, 알림 전송·재시도·복구는 자동 테스트로 검증했다.
 
 ## 핵심 처리 규칙
 
