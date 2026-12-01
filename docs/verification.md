@@ -117,3 +117,37 @@ Start-Process .\build\reports\tests\test\index.html
 서버 시작, 실제 HTTP 응답, DB 반영과 자동 테스트 결과를 각각 구분해 기록한다.
 
 실제 외부 제공자의 전달 보장, OS 강제 종료, 대규모 부하의 처리량·지연 시간은 검증하지 않았다.
+
+## 8. 2026-12-01 실제 HTTP 전체 시연
+
+현재 인증 구성을 포함한 실제 HTTP 전체 시연을 완료했다.
+
+확인한 범위:
+
+- GET /api/health HTTP 200
+- Docker MySQL 컨테이너 healthy
+- 이벤트 접수 201
+- 동일 이벤트 재전송 200과 DB 중복 없음
+- 같은 OPEN 사건으로 반복 이벤트 연결
+- RESOLVED 이후 같은 장애 재발 시 새 OPEN 사건 생성
+- 같은 외부 이벤트 번호에 다른 내용 전달 시 409 EVENT_ID_CONFLICT
+- oncall-01과 oncall-02의 본인 배정
+- 현재 담당자 권한이 없는 확인 요청 403
+- 확인·해결 상태 전이
+- 같은 담당자의 확인 재요청 200과 추가 이력 없음
+- RESOLVED 사건에 확인 재요청 시 409 INCIDENT_STATUS_CONFLICT
+- oncall-01에서 oncall-02로 인계
+- incident_history의 ASSIGNED, ACKNOWLEDGED, RESOLVED, TRANSFERRED 기록 확인
+- incident_notifications의 ASSIGNED, TRANSFERRED PENDING 알림 확인
+
+판정:
+
+| 범위 | 판정 |
+| --- | --- |
+| 현재 인증 구성을 포함한 실제 HTTP 전체 시연 | 통과 |
+| 자동 테스트 결과와 실제 서버 시연 결과의 구분 | 완료 |
+| 알림 스케줄러 실행과 실제 메일/SMS 전달 | 검증하지 않음 |
+| 외부 운영 배포와 부하 성능 | 검증하지 않음 |
+
+이번 검증은 실행 중인 Spring Boot 서버와 개발 DB incident_desk를 대상으로 수행했다. 자동 테스트 통과와 별도로, 실제 HTTP 요청의 응답과 개발 DB의 사건·이력·알림 상태를 대조했다.
+
