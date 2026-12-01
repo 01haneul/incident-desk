@@ -159,3 +159,11 @@ Start-Process .\build\reports\tests\test\index.html
 - 검증 보류: Gradle 배포본 다운로드가 차단되어 전체 check와 Spring/MySQL 통합 테스트는 실행되지 않았다.
 - 검증 보류: MySQL 8.0.46에서 009 적용, 기존 볼륨의 healthcheck, claimDue의 EXPLAIN 실측 및 이 변경의 GitHub Actions 결과.
 - 기존 108건은 변경 전 기록이다.
+
+### 2026-12-01 백엔드 보완 후 CI 결과
+
+- 검증 커밋 `bd99415`에서 빈 MySQL 기동과 009를 포함한 마이그레이션, 코드 서식 검사, 전체 테스트가 통과했다.
+- 이전 실행에서는 전체 114건 중 알림 종류 제약 테스트 1건이 실패했다. Spring 예외 유형에 대한 가정을 수정하고 MySQL 오류 번호 3819와 제약 이름을 검사한 뒤 재실행해 통과했다.
+- 테스트 보고서 업로드를 확인했다. 기존 개발 DB 볼륨에 대한 009 적용과 claimDue 쿼리의 EXPLAIN 실측은 검증 보류다.
+
+[GitHub Actions 실행 결과](https://github.com/01haneul/incident-desk/actions/runs/46592537511)
