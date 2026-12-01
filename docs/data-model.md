@@ -1,76 +1,172 @@
-# 첫 데이터 모델
+# 데이터 모델
 
-## 1. 설계 범위
+MySQL 8.0.46과 InnoDB를 사용한다. 개발 DB는 incident_desk, 테스트 DB는 incident_desk_test이며 같은 구조를 사용한다.
 
-- 장애 이벤트 접수, 동일 이벤트 재전송 처리, 사건 상세 조회를 지원한다.
-- 단일 조직을 기준으로 한다.
-- 외부 이벤트 번호가 없거나 null이면 요청마다 새 사건과 이벤트를 생성한다.
-- 외부 번호가 있으면 서비스 식별자와 외부 번호로 기존 접수를 찾는다.
-- 동일 이벤트의 재전송은 기존 접수 결과를 반환한다.
-- 반복 이벤트 연결과 중복 요청 처리는 후속 구현이다.
+시각은 DATETIME(6)에 UTC 기준으로 저장하고 API에서는 UTC Instant 형식으로 응답한다.
 
-## 2. incidents: 장애 사건
+## 1. 주요 관계
 
-| 컬럼 | 논리 타입 | 필수 | 설명 |
-|---|---|---|---|
-| id | 64비트 정수 | O | 서버가 생성하는 기본키 |
-| service_key | 문자열(100) | O | 장애가 발생한 서비스 식별자 |
-| title | 문자열(200) | O | 사건의 대표 제목 |
-| status | 문자열(20) | O | 첫 구현에서는 OPEN |
-| created_at | 시각 | O | 서버에서 기록한 사건 생성 시각 |
+아래 ERD는 관계와 주요 식별 필드를 표시한다. 전체 컬럼은 뒤의 표에 정리한다.
 
-## 3. events: 접수한 이벤트
+```mermaid
+erDiagram
+    incidents ||--o{ events : contains
+    incidents ||--o{ incident_history : records
+    incidents ||--o{ incident_notifications : queues
 
-| 컬럼 | 논리 타입 | 필수 | 설명 |
-|---|---|---|---|
-| id | 64비트 정수 | O | 서버가 생성하는 기본키 |
-| incident_id | 64비트 정수 | O | 연결된 장애 사건의 외래키 |
-| service_key | 문자열(100) | O | 접수 당시의 서비스 식별자 |
-| title | 문자열(200) | O | 접수 당시의 장애 제목 |
-| received_at | 시각 | O | 서버에서 기록한 접수 시각 |
-| external_event_id | ASCII 문자열(100) | X | 서비스 범위의 외부 이벤트 번호, 대소문자 구분 |
+    incidents {
+        bigint id PK
+        varchar service_key
+        varchar incident_key
+        varchar status
+        varchar assignee_key
+    }
 
-## 4. 관계와 제약조건
+    events {
+        bigint id PK
+        bigint incident_id FK
+        varchar external_event_id
+        varchar incident_key
+    }
 
-- 하나의 장애 사건에 여러 이벤트가 연결될 수 있다.
-- 각 이벤트는 반드시 하나의 장애 사건에 연결된다.
-- events.incident_id는 incidents.id를 참조한다.
-- 사건과 이벤트의 기본키는 각각 독립적으로 생성한다.
-- 같은 service_key를 가진 사건이 여러 개 존재할 수 있다.
-- 첫 구현에는 사건과 이벤트의 삭제 기능을 제공하지 않는다.
-- 외래키는 사건 삭제 시 이벤트를 자동 삭제하지 않도록 설정한다.
-- events에 UNIQUE(service_key, external_event_id)를 적용한다.
-- external_event_id의 NULL은 여러 행에서 허용한다.
+    incident_history {
+        bigint id PK
+        bigint incident_id FK
+        varchar action_type
+        varchar actor_key
+    }
 
-## 5. 값과 시각의 규칙
+    incident_notifications {
+        bigint id PK
+        bigint incident_id FK
+        varchar status
+        int attempt_count
+        char claim_token
+        datetime lease_until
+    }
+```
 
-- 문자열 길이와 입력 규칙은 API 계약을 따른다.
-- 모든 필수 컬럼에 NOT NULL 제약조건을 적용한다.
-- 초기 사건 상태는 서버에서 OPEN으로 지정한다.
-- 시각은 UTC 기준으로 저장하고 API에서는 Z가 붙은 형식으로 응답한다.
-- DB 제품에 맞는 실제 컬럼 타입은 개발 환경 선택 시 확정한다.
+각 테이블의 id는 BIGINT AUTO_INCREMENT 기본키다.
 
-## 6. 저장 순서와 트랜잭션
+## 2. incidents
 
-1. 요청 데이터를 검증한다.
-2. 접수 시각을 생성한다.
-3. 새 장애 사건을 저장하고 사건 식별자를 얻는다.
-4. 해당 사건 식별자를 가진 이벤트를 저장한다.
-5. 두 저장을 하나의 트랜잭션으로 커밋한다.
-6. 커밋에 성공한 후 API 성공 응답을 보낸다.
+| 컬럼 | 타입 | NULL | 역할 |
+| --- | --- | --- | --- |
+| id | BIGINT | 불가 | 사건 ID |
+| service_key | VARCHAR(100) | 불가 | 서비스 식별자 |
+| title | VARCHAR(200) | 불가 | 최초 사건 제목 |
+| status | VARCHAR(20) | 불가 | OPEN, ACKNOWLEDGED, RESOLVED |
+| created_at | DATETIME(6) | 불가 | 최초 생성 시각 |
+| incident_key | VARCHAR(100) | 허용 | 사건 연결 키, ASCII 대소문자 구분 |
+| active_incident_key | VARCHAR(100) | 허용 | OPEN 사건의 연결 키를 계산하는 STORED 생성 컬럼 |
+| assignee_key | VARCHAR(100) | 허용 | 현재 담당자, NULL이면 미배정 |
 
-저장 중 실패하면 두 데이터 모두 롤백한다.
-첫 접수에서는 사건 생성 시각과 이벤트 접수 시각에 같은 값을 사용한다.
+Java에서는 상태를 IncidentStatus enum으로 관리하고 기존 VARCHAR 컬럼에는 이름을 저장한다.
 
-## 7. 첫 조회와 인덱스
+active_incident_key는 OPEN일 때 incident_key이고 그 외에는 NULL이다. 애플리케이션의 쓰기 필드로 매핑하지 않는다.
 
-- 상세 조회는 incidents의 기본키로 조회한다.
-- 사건별 이벤트 조회를 위해 events.incident_id에 인덱스를 둔다.
-- 다른 인덱스는 실제 조회 조건과 실행 계획을 보고 추가한다.
+UNIQUE(service_key, active_incident_key)로 같은 연결 기준의 OPEN 사건을 최대 하나로 제한한다.
 
-## 8. 후속 설계 과제
+ACKNOWLEDGED·RESOLVED가 되면 해당 연결 키의 새 OPEN 사건을 만들 수 있다.
 
-- 외부 이벤트의 식별 기준과 중복 방지 제약조건
-- 반복 이벤트를 같은 사건으로 묶는 기준
-- 담당자와 대응 이력
-- 자동 전환 및 알림 재시도 작업
+## 3. events
+
+| 컬럼 | 타입 | NULL | 역할 |
+| --- | --- | --- | --- |
+| id | BIGINT | 불가 | 이벤트 ID |
+| incident_id | BIGINT | 불가 | incidents.id 참조 |
+| service_key | VARCHAR(100) | 불가 | 접수 당시 서비스 |
+| title | VARCHAR(200) | 불가 | 접수 당시 제목 |
+| received_at | DATETIME(6) | 불가 | 서버 접수 시각 |
+| external_event_id | VARCHAR(100) | 허용 | 외부 이벤트 번호, ASCII 대소문자 구분 |
+| incident_key | VARCHAR(100) | 허용 | 접수 당시 연결 키, ASCII 대소문자 구분 |
+
+UNIQUE(service_key, external_event_id)로 같은 이벤트의 중복 저장을 제한한다.
+
+external_event_id가 NULL인 행은 여러 개 허용한다. 이 경우 새 이벤트를 저장하되 incident_key에 따라 기존 OPEN 사건에 연결할 수 있다.
+
+events.incident_id의 외래키는 사건 삭제를 RESTRICT한다.
+
+## 4. incident_history
+
+| 컬럼 | 타입 | NULL | 역할 |
+| --- | --- | --- | --- |
+| id | BIGINT | 불가 | 이력 ID |
+| incident_id | BIGINT | 불가 | incidents.id 참조 |
+| action_type | VARCHAR(20) | 불가 | ASSIGNED, TRANSFERRED, ACKNOWLEDGED, RESOLVED |
+| previous_assignee_key | VARCHAR(100) | 허용 | 이전 담당자 |
+| new_assignee_key | VARCHAR(100) | 허용 | 새 담당자 |
+| actor_key | VARCHAR(100) | 허용 | 실제 수행자 |
+| occurred_at | DATETIME(6) | 불가 | 발생 시각 |
+
+기존 이력 중 수행자를 알 수 없는 행은 actor_key=NULL을 유지한다. 새 변경에는 인증된 수행자를 기록한다.
+
+담당자와 수행자는 현재 고정된 운영자 목록으로 검증하며 운영자 테이블과 외래키는 없다.
+
+incident_id의 외래키는 사건 삭제 시 CASCADE다. 이력 삭제 HTTP API는 제공하지 않는다.
+
+## 5. incident_notifications
+
+| 컬럼 | 타입 | NULL | 역할 |
+| --- | --- | --- | --- |
+| id | BIGINT | 불가 | 알림 ID, 재전송의 Idempotency-Key |
+| incident_id | BIGINT | 불가 | incidents.id 참조 |
+| recipient_key | VARCHAR(100) | 불가 | 수신 운영자 |
+| notification_type | VARCHAR(20) | 불가 | ASSIGNED 또는 TRANSFERRED |
+| status | VARCHAR(20) | 불가 | PENDING, PROCESSING, SENT, FAILED |
+| attempt_count | INT | 불가 | 선점 횟수, 0~3 |
+| next_attempt_at | DATETIME(6) | 불가 | 다음 처리 가능 시각 |
+| created_at | DATETIME(6) | 불가 | 생성 시각 |
+| claim_token | CHAR(36) | 허용 | 현재 선점의 UUID, ASCII 대소문자 구분 |
+| lease_until | DATETIME(6) | 허용 | 선점 만료 시각 |
+| last_error_code | VARCHAR(64) | 허용 | 실패 종류 |
+
+DB CHECK 제약조건:
+
+- attempt_count는 0~3이다.
+- PROCESSING이면 claim_token과 lease_until이 있어야 한다.
+- PENDING·SENT·FAILED이면 claim_token과 lease_until은 NULL이어야 한다.
+
+incident_id의 외래키는 사건 삭제 시 CASCADE다.
+
+현재 사건·이벤트·이력·알림의 삭제 HTTP API는 제공하지 않는다.
+
+## 6. 주요 인덱스
+
+| 인덱스 | 컬럼 | 목적 |
+| --- | --- | --- |
+| 각 테이블 PRIMARY KEY | id | 식별자 조회 |
+| uk_events_service_external | service_key, external_event_id | 재전송 식별과 중복 제한 |
+| uk_incidents_service_active | service_key, active_incident_key | OPEN 사건 조회와 중복 제한 |
+| idx_events_incident_id | incident_id | 사건별 이벤트 접근 |
+| idx_incident_history_order | incident_id, id | 사건별 이력의 커서 조회 |
+| idx_notification_due | status, next_attempt_at, id | 대기 알림 조회 |
+| idx_notification_lease | status, lease_until, id | 만료된 선점 조회 |
+
+유니크 인덱스는 표의 컬럼 조합에 적용된다. 각 컬럼이 개별적으로 유일하다는 뜻은 아니다.
+
+성능 개선 수치와 대규모 데이터의 실행 계획 비교는 측정하지 않았다.
+
+## 7. 트랜잭션 경계
+
+- 새 사건 생성과 첫 이벤트 저장을 함께 커밋한다.
+- 기존 사건 연결에 실패하면 기존 데이터는 보존한다.
+- 담당자 변경·대응 이력·발송할 알림을 함께 커밋한다.
+- 확인·해결 상태 변경과 이력을 함께 커밋한다.
+- 알림 선점과 결과 저장은 각각 별도의 짧은 트랜잭션이다.
+- 외부 HTTP 전송은 트랜잭션 없이 수행한다.
+
+## 8. 스키마 변경 파일
+
+| SQL | 내용 |
+| --- | --- |
+| 001 | 개발 사건·이벤트 |
+| 002 | 테스트 DB·테이블과 권한 |
+| 003 | 외부 이벤트 번호와 유니크 인덱스 |
+| 004 | 사건 연결 키·생성 컬럼·유니크 인덱스 |
+| 005 | 현재 담당자 |
+| 006 | 알림 |
+| 007 | 대응 이력 |
+| 008 | 수행자·알림 선점·재시도 제약조건 |
+
+Docker의 빈 데이터 볼륨 최초 초기화에서 번호순으로 적용한다. 기존 DB의 변경은 이미 적용한 SQL을 확인한 뒤 관리한다.

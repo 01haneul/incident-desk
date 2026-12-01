@@ -84,7 +84,7 @@ public class IncidentStatusService {
 
     Incident incident = find(incidentId);
 
-    // 同じ状態への再要求でも担当者を確認する。
+    // 목표 상태의 재요청도 현재 담당자만 허용한다.
     requireOwner(incident, actorKey);
 
     if (incident.getStatus() == target) {

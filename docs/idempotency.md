@@ -1,75 +1,67 @@
 # 외부 이벤트 재전송의 중복 저장 방지
 
-## 해결할 문제
+## 1. 문제와 식별 기준
 
-서버가 이벤트를 저장했지만 응답이 전달되지 않으면,
-감시 시스템은 성공 여부를 모르고 같은 이벤트를 재전송할 수 있다.
+이벤트 저장 후 응답이 전달되지 않으면 감시 시스템이 같은 이벤트를 다시 보낼 수 있다.
 
-재전송으로 사건과 이벤트가 중복 생성되는 것을 방지한다.
+재전송 식별 기준은 serviceKey + externalEventId다. 외부 번호는 대소문자를 구분한다.
 
-## 처리 규칙
+## 2. 처리 규칙
 
-- 중복 식별 기준은 serviceKey와 externalEventId의 조합이다.
-- 외부 번호는 대소문자를 구분한다.
-- 같은 식별자와 같은 제목이면 기존 접수 결과를 반환한다.
-- 같은 식별자에 다른 제목을 사용하면 409로 거절한다.
-- 제목은 변환 없이 원래 문자열로 비교한다.
-- 외부 번호가 없거나 null이면 기존처럼 매번 새로 접수한다.
-
-| 조건 | HTTP 상태 |
+| 조건 | 결과 |
 | --- | --- |
-| 최초 접수 | 201 |
-| 동일 이벤트 재전송 | 200 |
-| 같은 식별자에 다른 제목 | 409 |
+| 기존 이벤트와 제목·incidentKey가 같음 | 200, 추가 생성 없음 |
+| 기존 이벤트와 제목 또는 incidentKey가 다름 | 409 EVENT_ID_CONFLICT |
+| 새 이벤트이며 새 사건 생성 | 201 |
+| 새 이벤트를 기존 OPEN 사건에 연결 | 200 |
 
-재전송 응답은 기존 eventId, incidentId, receivedAt을 유지한다.
-status는 연결된 사건의 상태를 사용한다.
+제목과 incidentKey는 자동 변환 없이 비교한다.
 
-## 검토한 방식과 선택
+재전송 응답의 eventId, incidentId, receivedAt은 기존 값을 사용한다. status는 연결된 사건의 현재 상태다. 두 생성 여부 필드는 false다.
 
-| 방식 | 검토 결과 |
+externalEventId가 없으면 매번 새 이벤트를 만든다. incidentKey가 있으면 해당 이벤트를 기존 OPEN 사건에 연결할 수 있다.
+
+## 3. 검토한 대안과 선택
+
+| 방식 | 판단 |
 | --- | --- |
-| 사전 조회로만 중복 판단 | 동시 요청이 모두 미접수로 판단할 수 있음 |
-| DB UNIQUE만 적용 | 중복 저장은 막지만 충돌한 요청의 응답 처리도 필요 |
-| 사전 조회와 UNIQUE, 롤백 후 재조회 | 선택한 방식 |
+| 사전 조회만 사용 | 두 동시 요청이 모두 미접수로 판단할 수 있음 |
+| DB UNIQUE만 적용 | 중복 저장은 막지만 충돌 요청의 응답 처리가 필요 |
+| 사전 조회 + UNIQUE + 롤백 후 재조회 | 현재 선택 |
 
-events에 UNIQUE(service_key, external_event_id)를 적용했다.
-external_event_id는 NULL을 허용해 기존 요청과 데이터를 유지한다.
+DB에 UNIQUE(service_key, external_event_id)를 적용한다. NULL은 여러 행에서 허용한다.
 
-## 트랜잭션 경계
+## 4. 트랜잭션 경계
 
-- EventIngestionService는 중복 여부를 판단한다.
-- EventCreationService는 사건과 이벤트를 한 트랜잭션으로 저장한다.
-- 저장 중 무결성 오류가 발생하면 저장 트랜잭션을 롤백한다.
-- 롤백 완료 후 같은 식별자의 접수가 존재하는지 다시 확인한다.
-- 기존 접수가 있으면 내용을 비교해 결과 재사용 또는 충돌로 처리한다.
-- 기존 접수가 없다면 원래 저장 오류를 전달한다.
+1. EventIngestionService가 기존 이벤트를 조회한다.
+2. 새 이벤트면 EventCreationService를 호출한다.
+3. 저장 서비스가 사건과 이벤트를 하나의 트랜잭션으로 저장한다.
+4. 무결성 오류가 발생하면 저장 트랜잭션이 롤백된다.
+5. 롤백 이후 같은 식별자의 이벤트를 다시 조회한다.
+6. 기존 이벤트가 있으면 내용에 따라 재사용 또는 충돌로 응답한다.
 
-접수 판단 서비스는 기존 트랜잭션 안에서 호출할 수 없도록
-Propagation.NEVER로 실행 경계를 명시했다.
+접수 판단 서비스는 Propagation.NEVER를 사용해 외부 트랜잭션 안의 호출을 거절한다.
 
-## 검증 결과
+동일 이벤트를 찾지 못한 오류는 OPEN 사건 생성 충돌에 해당하는 경우에만 한 번 재시도한다. 모든 저장 오류를 무조건 재시도하지 않는다.
 
-로컬 환경에서 재현한 설계 검증 사례다.
+## 5. 검증 근거
 
-- 실제 HTTP 순차 요청에서 201 → 200 → 409 확인
-- 위 요청 후 사건 1건, 이벤트 1건 유지
-- 실제 MySQL 테스트에서 재전송 결과의 번호와 수신 시각 일치 확인
-- 서비스·외부 번호·대소문자에 따른 식별 범위 확인
-- 외부 번호 없는 요청의 기존 동작 유지 확인
-- 두 요청이 모두 최초 저장을 시도하도록 조절한 동시성 검사 통과
-- 동시 호출 결과: 신규 생성 1건, 기존 결과 재사용 1건
-- 동시 호출 후 사건 1건, 이벤트 1건 확인
+실제 MySQL 테스트에서 다음을 확인한다.
 
-## 검증 범위와 한계
+- 동일 이벤트 재전송의 ID와 접수 시각 유지
+- 다른 제목의 충돌과 추가 행 미생성
+- 서비스·외부 번호·대소문자에 따른 식별 범위
+- 외부 번호가 없는 요청의 새 이벤트 생성
+- 두 요청이 모두 저장을 시도한 경쟁 상황에서 신규 생성 1건과 기존 결과 재사용 1건
+- 동시 접수 종료 후 사건 1건과 이벤트 1건
 
-동시성 검증은 실제 MySQL을 사용하는 서비스 호출 2건을 대상으로 했다.
-실제 HTTP 동시 부하, 대규모 트래픽의 처리량과 지연 시간은 측정하지 않았다.
-인증은 후속 구현이며 현재는 로컬 환경에서 사용한다.
+[EventIngestionServiceIdempotencyTests](../src/test/java/io/github/haneul/incidentdesk/event/EventIngestionServiceIdempotencyTests.java)를 전체 자동 검사에 포함한다.
 
-## 관련 코드
+동시성 검사는 실제 MySQL의 서비스 호출 2건이다. 실제 HTTP 동시 부하와 대규모 처리량·지연 시간은 측정하지 않았다.
 
-- [접수 판단 서비스](../src/main/java/io/github/haneul/incidentdesk/event/EventIngestionService.java)
-- [트랜잭션 저장 서비스](../src/main/java/io/github/haneul/incidentdesk/event/EventCreationService.java)
-- [MySQL 중복·동시성 테스트](../src/test/java/io/github/haneul/incidentdesk/event/EventIngestionServiceIdempotencyTests.java)
-- [DB 변경 SQL](../database/003_add_external_event_id.sql)
+## 6. 관련 구현
+
+- [접수 판단](../src/main/java/io/github/haneul/incidentdesk/event/EventIngestionService.java)
+- [트랜잭션 저장](../src/main/java/io/github/haneul/incidentdesk/event/EventCreationService.java)
+- [유니크 인덱스 SQL](../database/003_add_external_event_id.sql)
+- [인증 규칙](security.md)
