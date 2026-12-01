@@ -33,8 +33,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @Import({OperatorSecurityConfiguration.class, ApiExceptionHandler.class})
 @TestPropertySource(
     properties = {
-      "incident.operator.oncall-01-token=Test-Only-Operator-One-Token-00001",
-      "incident.operator.oncall-02-token=Test-Only-Operator-Two-Token-00002"
+      "incident.operator.tokens.oncall-01=Test-Only-Operator-One-Token-00001",
+      "incident.operator.tokens.oncall-02=Test-Only-Operator-Two-Token-00002"
     })
 class OperatorAuthenticationWebTests {
 

@@ -1,18 +1,22 @@
 package io.github.haneul.incidentdesk.security;
 
-import java.util.Set;
-import org.springframework.stereotype.Component;
+import java.util.Map;
+import org.springframework.boot.context.properties.ConfigurationProperties;
 
-// 서버에서 관리하는 운영자 식별자 목록.
-@Component
+@ConfigurationProperties("incident.operator")
 public class OperatorDirectory {
 
-  public static final String FIRST = "oncall-01";
-  public static final String SECOND = "oncall-02";
+  private final Map<String, String> tokens;
 
-  private static final Set<String> KEYS = Set.of(FIRST, SECOND);
+  public OperatorDirectory(Map<String, String> tokens) {
+    this.tokens = Map.copyOf(tokens);
+  }
 
   public boolean contains(String key) {
-    return key != null && KEYS.contains(key);
+    return key != null && tokens.containsKey(key);
+  }
+
+  Map<String, String> tokens() {
+    return tokens;
   }
 }

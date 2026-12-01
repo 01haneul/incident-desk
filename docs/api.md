@@ -12,7 +12,7 @@ JSON 요청은 Content-Type: application/json을 사용한다. 식별자와 시�
 | POST /api/events | X-API-Key |
 | /api/incidents/** | Authorization: Bearer 토큰 |
 
-운영자는 oncall-01과 oncall-02다. 서버가 검증한 토큰으로 요청자 신원을 결정한다.
+기본 설정의 운영자는 oncall-01과 oncall-02다. 서버가 검증한 토큰으로 요청자 신원을 결정한다.
 
 인증이 필요한 API는 인증 성공 후 입력값과 권한을 검사한다. 인증 실패는 401 UNAUTHORIZED다.
 

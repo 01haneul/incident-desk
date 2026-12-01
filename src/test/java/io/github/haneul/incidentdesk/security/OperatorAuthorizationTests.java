@@ -35,8 +35,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
       "spring.datasource.password=${DB_PASSWORD}",
       "spring.jpa.hibernate.ddl-auto=validate",
       "incident.ingestion.api-key=Test-Only-Ingestion-Key",
-      "incident.operator.oncall-01-token=Test-Only-Operator-One-Token-00001",
-      "incident.operator.oncall-02-token=Test-Only-Operator-Two-Token-00002"
+      "incident.operator.tokens.oncall-01=Test-Only-Operator-One-Token-00001",
+      "incident.operator.tokens.oncall-02=Test-Only-Operator-Two-Token-00002"
     })
 @AutoConfigureMockMvc
 class OperatorAuthorizationTests {
