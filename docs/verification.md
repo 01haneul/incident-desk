@@ -180,3 +180,17 @@ Start-Process .\build\reports\tests\test\index.html
 | `claimDue` 실행 계획 | 009 적용 전 개발 DB 알림 4건에서 `idx_notification_due` 사용, `type=range`, 추정 `rows=5`, 추가 정렬 확인 | 실측 기록 완료 |
 
 [알림 조회 쿼리와 EXPLAIN 결과](notifications.md)
+
+### 2026-12-01 기존 MySQL 볼륨의 010 업그레이드 — 통과
+
+Windows PowerShell에서 기존 Docker MySQL 8.0.46 볼륨을 유지한 채 개발 DB와 테스트 DB를 검사했다. 같은 서비스·장애 키에 OPEN 또는 ACKNOWLEDGED 사건이 둘 이상인 그룹은 두 DB 모두 0건이었다. 010 SQL의 해당 ALTER를 DB별로 적용한 뒤 앱 계정 헬스체크를 실행했다.
+
+```text
+incident_desk : 010 적용 완료
+incident_desk_test : 010 적용 완료
+기존 볼륨 010 검증 통과
+```
+
+기능 동작은 별도 새 볼륨의 HTTP 시연에서 확인했다. 첫 알림은 이벤트 1·사건 1(201), 확인 후 반복 알림은 이벤트 2·사건 1(200), 해결 후 재발은 이벤트 3·사건 2(201)였다.
+
+[기존 볼륨 적용 절차](incident-grouping.md) · [010 변경의 main CI](https://github.com/01haneul/incident-desk/actions/runs/46599117046)

@@ -13,13 +13,13 @@
 | 기존 이벤트와 제목·incidentKey가 같음 | 200, 추가 생성 없음 |
 | 기존 이벤트와 제목 또는 incidentKey가 다름 | 409 EVENT_ID_CONFLICT |
 | 새 이벤트이며 새 사건 생성 | 201 |
-| 새 이벤트를 기존 OPEN 사건에 연결 | 200 |
+| 새 이벤트를 기존 미해결 사건(OPEN 또는 ACKNOWLEDGED)에 연결 | 200 |
 
 제목과 incidentKey는 자동 변환 없이 비교한다.
 
 재전송 응답의 eventId, incidentId, receivedAt은 기존 값을 사용한다. status는 연결된 사건의 현재 상태다. 두 생성 여부 필드는 false다.
 
-externalEventId가 없으면 매번 새 이벤트를 만든다. incidentKey가 있으면 해당 이벤트를 기존 OPEN 사건에 연결할 수 있다.
+externalEventId가 없으면 매번 새 이벤트를 만든다. incidentKey가 있으면 해당 이벤트를 기존 미해결 사건(OPEN 또는 ACKNOWLEDGED)에 연결할 수 있다.
 
 ## 3. 검토한 대안과 선택
 
@@ -42,7 +42,7 @@ DB에 UNIQUE(service_key, external_event_id)를 적용한다. NULL은 여러 행
 
 접수 판단 서비스는 Propagation.NEVER를 사용해 외부 트랜잭션 안의 호출을 거절한다.
 
-동일 이벤트를 찾지 못한 오류는 OPEN 사건 생성 충돌에 해당하는 경우에만 한 번 재시도한다. 모든 저장 오류를 무조건 재시도하지 않는다.
+동일 이벤트를 찾지 못한 오류는 같은 서비스·장애 키의 미해결 사건 생성 충돌에 해당하는 경우에만 한 번 재시도한다. 모든 저장 오류를 무조건 재시도하지 않는다.
 
 ## 5. 검증 근거
 
