@@ -2,260 +2,221 @@
 
 [![Verify backend](https://github.com/01haneul/incident-desk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/01haneul/incident-desk/actions/workflows/ci.yml)
 
-장애 이벤트를 접수하고, 담당자의 배정·인계·확인·해결과 알림 재시도를 관리하는 백엔드 서비스다.
+외부 감시 시스템의 장애 알림을 접수하고, 당직자가 사건을 인계하거나 해결할 때까지 담당자와 대응 이력을 관리하는 개인 백엔드 프로젝트입니다.
 
-## 환불 실패 알림이 두 번 들어오면
+**Java 21 · Spring Boot 4.2.0 · MySQL 8.0.46 · Docker Compose · GitHub Actions**
 
-결제 서비스가 환불 실패 알림을 보내면 Incident Desk는 **이벤트**를 저장하고, 당직 담당자가 처리할 **사건**을 연다. 이벤트는 개별 알림이고 사건은 담당자가 맡는 작업 단위다.
+[실제 시연 결과](#실제-시연-결과) · [핵심 설계](#핵심-설계) · [코드 읽기](#코드-읽기) · [로컬 실행](#로컬-실행) · [API 문서](docs/api.md)
 
-| 요청 상황 | 서버 응답 | 개발 DB에서 확인한 결과 |
+## 실제 시연 결과
+
+결제 서비스에서 환불 실패 알림이 두 번 들어왔습니다. 첫 요청의 응답을 받지 못해 같은 알림을 다시 보냈을 수도 있고, 다른 환불 요청에서 같은 장애가 한 번 더 발생했을 수도 있습니다. 두 상황을 구분하려고 **이벤트**와 **사건**을 별도로 저장했습니다.
+
+- **이벤트**는 외부에서 접수한 개별 장애 알림입니다.
+- **사건**은 당직자가 담당자를 정하고 확인·해결하는 대응 단위입니다. 하나의 사건에 여러 이벤트가 연결될 수 있습니다.
+
+실행 중인 Spring Boot 서버에 요청을 보내고, 같은 서비스의 데이터를 개발용 MySQL에서 조회한 결과입니다.
+
+| 요청 | HTTP 응답 | DB에서 확인한 결과 |
 | --- | --- | --- |
-| 첫 환불 실패 알림 | `201 Created` | 이벤트 1건, `OPEN` 사건 1건 생성 |
-| 같은 외부 이벤트 번호와 같은 내용으로 재전송 | `200 OK` | 기존 접수 결과 반환, 이벤트와 사건 수 유지 |
-| 같은 서비스에서 같은 외부 이벤트 번호로 제목만 변경 | `409 EVENT_ID_CONFLICT` | 추가 저장 없이 기존 데이터 유지 |
-| 새 외부 이벤트 번호로 같은 장애를 접수 | `200 OK` | 이벤트 2건이 같은 `OPEN` 사건에 연결 |
-| 사건 해결 후 새 번호로 같은 장애를 접수 | `201 Created` | 새 `OPEN` 사건 생성, 이전 사건의 해결 이력 보존 |
+| 첫 환불 실패 알림 접수 | `201 Created` | 이벤트 1건, `OPEN` 사건 1건 생성 |
+| 같은 외부 이벤트 번호와 같은 내용으로 재전송 | `200 OK` | 기존 이벤트·사건 ID 반환. 이벤트 1건, 사건 1건 유지 |
+| 새 외부 이벤트 번호로 같은 장애 접수 | `200 OK` | 이벤트 2건이 같은 `OPEN` 사건에 연결 |
+| 사건 해결 후 같은 장애 재발 | `201 Created` | 이벤트 3건, 사건 2건. 새 사건은 `OPEN` |
+| 이미 사용한 외부 이벤트 번호로 제목을 바꿔 전송 | `409 EVENT_ID_CONFLICT` | 이벤트 3건, 사건 2건 유지 |
 
-담당자 인계도 같은 방식으로 확인했다. `oncall-01`이 `oncall-02`에게 사건을 넘긴 뒤, 개발 DB에서 현재 담당자와 인계 수행자를 각각 조회했다. 현재 담당자는 `oncall-02`, 인계를 수행한 운영자는 `oncall-01`이었다. 배정·인계 알림 2건은 `PENDING` 상태로 등록됐다. [실제 HTTP 시연과 DB 검증 기록](docs/verification.md#8-2026-12-01-실제-http-전체-시연)
+별도 사건에서는 `oncall-01`이 본인에게 배정한 뒤 `oncall-02`에게 인계했습니다. DB에서 **현재 담당자**는 `oncall-02`, **인계를 수행한 사람**은 `oncall-01`로 확인했습니다. 배정·인계 알림도 각각 `PENDING`, 시도 횟수 `0`으로 등록됐습니다.
 
-## 코드 읽는 순서
+[실제 HTTP 시연 및 DB 검증 기록](docs/verification.md#8-2026-12-01-실제-http-전체-시연)
 
-| 궁금한 점 | 구현 진입점 | 함께 볼 근거 |
+## 핵심 설계
+
+### 1. 재전송과 장애 재발은 서로 다른 키로 판단합니다
+
+| 판단할 질문 | 기준 | 처리 |
 | --- | --- | --- |
-| 같은 장애 알림이 동시에 들어오면 어떻게 한 사건에 연결하는가? | [EventIngestionService](src/main/java/io/github/haneul/incidentdesk/event/EventIngestionService.java) | [동시 접수 테스트](src/test/java/io/github/haneul/incidentdesk/event/EventIngestionServiceGroupingConcurrencyTests.java) · [사건 연결 설계](docs/incident-grouping.md) |
-| 누가 사건을 인계하고 확인·해결할 수 있는가? | [IncidentStatusService](src/main/java/io/github/haneul/incidentdesk/incident/IncidentStatusService.java) | [API 계약](docs/api.md) · [권한 설계](docs/security.md) |
-| 알림 전송에 실패하거나 처리 도중 중단되면 어떻게 복구하는가? | [NotificationDispatcher](src/main/java/io/github/haneul/incidentdesk/notification/NotificationDispatcher.java) | [전송 테스트](src/test/java/io/github/haneul/incidentdesk/notification/NotificationDispatcherTests.java) · [재시도와 복구 설계](docs/notifications.md) |
+| 이미 접수한 이벤트인가? | `serviceKey` + `externalEventId` | 제목과 `incidentKey`까지 같으면 기존 접수 결과 반환. 내용이 다르면 `409` |
+| 새 이벤트를 어느 사건에 연결할까? | `serviceKey` + `incidentKey` + 사건 상태 `OPEN` | 일치하는 사건에 연결. 연결 대상이 없으면 새 사건 생성 |
 
-시연에는 가상 장애 데이터를 사용했다. 실제 HTTP 시연에서는 알림 등록까지 확인했고, 알림 전송·재시도·복구는 자동 테스트로 검증했다.
+두 요청이 동시에 들어오면 애플리케이션이 각각 조회한 시점에는 둘 다 기존 데이터가 없다고 판단할 수 있습니다. DB 유니크 제약으로 중복 저장을 제한하고, 저장 경쟁으로 트랜잭션이 롤백되면 기존 결과를 다시 조회하거나 제한된 범위에서 재시도합니다. 새 사건을 만드는 도중 이벤트 저장이 실패하면 사건 생성도 함께 롤백합니다.
 
-## 핵심 처리 규칙
+[재전송 처리 설계](docs/idempotency.md) · [사건 연결과 동시 접수](docs/incident-grouping.md)
 
-| 기능 | 규칙 |
-| --- | --- |
-| 재전송 식별 | serviceKey + externalEventId |
-| 재전송 충돌 | 같은 식별자에 제목이나 incidentKey가 다르면 409 |
-| 사건 연결 | serviceKey + incidentKey가 같고 상태가 OPEN인 사건 |
-| 초기 상태 | OPEN |
-| 상태 전이 | OPEN → ACKNOWLEDGED → RESOLVED |
-| 담당자 배정 | 인증된 운영자 본인에게만 배정 |
-| 인계 | OPEN 사건의 현재 담당자가 등록된 다른 운영자에게 인계 |
-| 확인·해결 | 현재 담당자만 수행 |
-| 저장 실패 | 함께 성공해야 하는 변경을 트랜잭션으로 롤백 |
+### 2. 담당자와 상태를 변경할 때 이력을 함께 기록합니다
 
-새 사건 생성은 HTTP 201, 기존 사건 연결과 동일 이벤트 재전송은 HTTP 200으로 응답한다.
+사건은 `OPEN → ACKNOWLEDGED → RESOLVED` 순서로 진행됩니다. 요청자의 신원은 운영자별 Bearer 토큰에서 얻습니다.
 
-## 시스템 구성
+| 작업 | 허용 조건 | 저장 결과 |
+| --- | --- | --- |
+| 배정 | 미배정 `OPEN` 사건에 인증된 운영자가 본인을 배정 | 현재 담당자, 배정 이력, 대기 알림 |
+| 인계 | `OPEN` 사건의 현재 담당자가 등록된 다른 운영자에게 인계 | 새 담당자, 인계 이력, 대기 알림 |
+| 확인 | 현재 담당자가 `OPEN` 사건을 확인 | `ACKNOWLEDGED`, 확인 이력 |
+| 해결 | 현재 담당자가 확인한 사건을 해결 | `RESOLVED`, 해결 이력 |
 
-| 구성 요소 | 실행 위치와 역할 |
-| --- | --- |
-| Spring Boot | 호스트의 Java 21에서 실행, 기본 주소 127.0.0.1:8081 |
-| MySQL 8.0.46 | Docker 컨테이너에서 실행, 호스트 접속 포트 3307 |
-| incident_desk | 개발·시연 데이터 |
-| incident_desk_test | 자동 테스트 데이터 |
-| 알림 수신 서버 | 별도로 준비하는 HTTP 연동 대상 |
-| Docker 볼륨 | 컨테이너 종료 후에도 DB 데이터 보관 |
+권한을 검사한 직후에도 다른 요청이 먼저 상태를 변경할 수 있습니다. 이를 고려해 실제 `UPDATE` 조건에도 현재 담당자와 사건 상태를 포함했습니다. 배정·인계에서는 담당자 변경, 수행자 이력, 발송할 알림을 한 트랜잭션으로 저장합니다. 같은 담당자가 확인을 다시 요청한 시연에서는 `200`을 반환했고 추가 이력은 생기지 않았습니다.
 
-Spring Boot는 Spring Data JPA와 JdbcTemplate을 사용해 MySQL에 접근한다.
+[권한 설계](docs/security.md) · [상태 변경 API](docs/api.md)
 
-## 기술 스택
+### 3. 알림 전송 중에는 DB 트랜잭션을 열어 두지 않습니다
 
-- Java 21
-- Spring Boot 4.2.0
-- Spring MVC, Spring Data JPA, Spring Security
-- MySQL 8.0.46
-- Gradle Wrapper, JUnit 5, Mockito, MockMvc
-- Spotless, Docker Compose, GitHub Actions
+외부 HTTP 응답이 늦어질 수 있어 알림 처리를 세 단계로 나눴습니다.
+
+1. **선점** — 작업자가 처리할 알림을 확보하고 선점 정보를 커밋합니다.
+2. **전송** — DB 트랜잭션 밖에서 수신 서버를 호출합니다. 같은 알림을 재시도할 때는 같은 `Idempotency-Key`를 전달합니다.
+3. **결과 저장** — 별도 트랜잭션에서 선점 토큰과 만료 조건을 확인합니다. 이전 작업자의 늦은 응답이 현재 처리 결과를 덮어쓰는 일을 막습니다.
+
+선점은 최대 3회이며 전송 전 중단도 한 번으로 계산합니다. 수신 서버가 이미 처리한 직후 결과 저장에 실패하면 같은 알림이 다시 전송될 수 있습니다. 이 경우 수신 측에서도 키를 보관하고 중복을 제거해야 합니다.
+
+[알림 전송·재시도·만료 복구 설계](docs/notifications.md)
+
+## 코드 읽기
+
+| 확인할 내용 | 구현 진입점 | 함께 볼 테스트 |
+| --- | --- | --- |
+| 같은 이벤트의 재전송 | [EventIngestionService](src/main/java/io/github/haneul/incidentdesk/event/EventIngestionService.java) | [재전송 처리](src/test/java/io/github/haneul/incidentdesk/event/EventIngestionServiceIdempotencyTests.java) |
+| 동시 접수와 저장 실패 | [이벤트 처리 패키지](src/main/java/io/github/haneul/incidentdesk/event) | [동시 사건 연결](src/test/java/io/github/haneul/incidentdesk/event/EventIngestionServiceGroupingConcurrencyTests.java) · [저장 실패 롤백](src/test/java/io/github/haneul/incidentdesk/event/EventIngestionServiceRollbackTests.java) |
+| 담당자와 사건 상태 변경 | [IncidentStatusService](src/main/java/io/github/haneul/incidentdesk/incident/IncidentStatusService.java) | [사건 관련 테스트](src/test/java/io/github/haneul/incidentdesk/incident) |
+| 알림 전송과 결과 반영 | [NotificationDispatcher](src/main/java/io/github/haneul/incidentdesk/notification/NotificationDispatcher.java) | [알림 전송 테스트](src/test/java/io/github/haneul/incidentdesk/notification/NotificationDispatcherTests.java) |
 
 ## 데이터 모델
 
-| 테이블 | 역할 |
+| 테이블 | 한 행이 의미하는 것 |
 | --- | --- |
-| incidents | 사건의 상태와 현재 담당자 관리 |
-| events | 개별 알림과 연결된 사건 보관 |
-| incident_history | 상태·담당자 변경과 수행자 기록 |
-| incident_notifications | 전송 대기·선점·성공·실패 상태 관리 |
+| `events` | 접수된 장애 알림 한 건. 연결된 사건 ID와 외부 이벤트 번호를 보관합니다. |
+| `incidents` | 대응할 사건 한 건. 현재 상태와 현재 담당자를 관리합니다. |
+| `incident_history` | 사건에서 실제로 발생한 변경 한 건. 수행자와 담당자 변경 내역을 기록합니다. |
+| `incident_notifications` | 발송할 알림 한 건. 수신자, 전송 상태, 시도 횟수를 관리합니다. |
 
-하나의 사건에 여러 이벤트·대응 이력·알림이 연결된다.
+[테이블 관계와 제약조건](docs/data-model.md)
 
-## 주요 설계 판단
+## 검증 결과와 범위
 
-- 사건과 이벤트 생성은 하나의 트랜잭션으로 처리한다.
-- 중복 이벤트와 OPEN 사건 생성 경쟁은 DB 유니크 제약조건으로 제한한다.
-- 저장 실패가 롤백된 뒤 기존 결과를 조회하거나 제한된 재시도를 수행한다.
-- 상태 변경 UPDATE에도 현재 상태와 담당자 조건을 포함한다.
-- 담당자 변경·대응 이력·발송할 알림을 함께 저장한다.
-- 알림 전송 전 선점 정보를 커밋하고, 외부 HTTP 호출은 트랜잭션 없이 수행한다.
-- 결과 저장에는 선점 토큰과 만료 조건을 적용해 이전 작업자의 늦은 결과를 거절한다.
+| 검증 환경 | 확인한 내용 | 결과 |
+| --- | --- | --- |
+| Windows · Docker MySQL · 테스트 DB | 접수·조회 API 30건, 중복·연결·동시성·롤백 20건, 인증·권한·비밀값 45건, 알림 처리 12건, 애플리케이션 기동 1건 | **108건 통과**, 실패·오류·건너뜀 0건 |
+| 실행 중인 서버 · 개발 DB | 이벤트 접수·재전송·충돌, 담당자 배정·인계, 권한 거절, 확인·해결, 이력·알림 등록 | HTTP 응답과 최종 DB 상태 대조 |
+| GitHub Actions | 빈 MySQL 초기화, 마이그레이션, 서식 검사, 전체 테스트, 보고서 업로드 | [시연 기록 커밋의 CI 통과](https://github.com/01haneul/incident-desk/actions/runs/46569942888) |
 
-## 로컬 실행 준비
+시연에는 가상 장애 데이터를 사용했습니다. 실제 서버 시연에서 확인한 알림의 마지막 단계는 **DB의 발송 대기 등록**입니다. HTTP 전송·재시도·복구는 로컬 수신 서버와 테스트 대역을 사용해 검증했습니다. 실제 메일·SMS 도착, 외부 운영 배포, 대규모 부하 성능은 후속 범위입니다.
 
-필요한 도구:
+[전체 검증 기록](docs/verification.md) · [트러블슈팅](docs/troubleshooting.md)
 
-- JDK 21
-- Git
-- Docker Desktop
-- Windows PowerShell
+## 로컬 실행
 
-Docker Desktop을 실행한 뒤 프로젝트를 준비한다.
+Windows PowerShell, JDK 21, Git, 실행 중인 Docker Desktop을 기준으로 합니다. Spring Boot는 호스트에서 실행하고 MySQL은 Docker Compose로 기동합니다.
+
+### 1. 저장소와 데이터베이스 준비
 
 ```powershell
 git clone https://github.com/01haneul/incident-desk.git
 cd incident-desk
 
-java -version
-docker version
-docker compose version
-```
-
-Java 21과 Docker의 Client·Server 연결을 확인한다.
-
-```powershell
 .\scripts\setup-env.ps1
 .\scripts\load-env.ps1
 
-docker compose config --quiet
 docker compose up -d --wait --wait-timeout 180 mysql
 docker compose ps
 ```
 
-mysql 서비스가 healthy 상태가 되면 DB 준비가 완료된다.
+`mysql`이 `healthy`로 표시되면 DB가 준비된 상태입니다. 최초 빈 볼륨에서는 초기화 스크립트가 개발 DB `incident_desk`와 테스트 DB `incident_desk_test`를 만들고 SQL `001`~`008`을 적용합니다.
 
-최초의 빈 데이터 볼륨에서는 초기화 스크립트가 두 DB와 앱 계정을 만들고, database 폴더의 SQL 001~008을 순서대로 실행한다.
-
-## 환경 변수
-
-setup-env.ps1이 로컬 .env 파일을 생성한다.
-
-| 변수 | 용도 |
-| --- | --- |
-| MYSQL_ROOT_PASSWORD | Docker DB 초기화용 관리자 비밀번호 |
-| DB_PASSWORD | incident_app 계정 비밀번호 |
-| INGESTION_API_KEY | 장애 이벤트 수집 인증 키 |
-| OPERATOR_ONCALL_01_TOKEN | oncall-01의 운영자 토큰 |
-| OPERATOR_ONCALL_02_TOKEN | oncall-02의 운영자 토큰 |
-| MYSQL_PORT | 호스트 MySQL 접속 포트, 기본 3307 |
-
-실제 .env는 Git에서 제외하고 .env.example에 설정 이름만 보관한다.
-
-load-env.ps1은 현재 터미널에 비밀값과 서버 JDBC 주소, 테스트 DB 포트를 설정한다. 새 PowerShell을 열면 다시 실행한다.
-
-기존 볼륨을 사용하는 상태에서 .env의 DB 비밀번호만 수정해도 MySQL 계정 비밀번호가 자동 변경되지는 않는다.
-
-## 전체 테스트
+### 2. 서버 시작
 
 ```powershell
-.\scripts\load-env.ps1
-.\gradlew.bat check --rerun-tasks
-
-Start-Process .\build\reports\tests\test\index.html
-```
-
-check는 코드 서식 검사와 전체 테스트를 수행한다. 테스트 DB는 incident_desk_test다.
-
-2026-12-01 기준 사용자 PC의 Docker DB 대상 전체 테스트는 108건 통과, 실패·오류·건너뜀 0건이다.
-
-GitHub Actions에서도 빈 MySQL 초기화, 코드 서식 검사, 전체 테스트와 보고서 업로드를 확인했다.
-
-- [확인한 CI 실행](https://github.com/01haneul/incident-desk/actions/runs/46551376944)
-- [전체 Actions 실행](https://github.com/01haneul/incident-desk/actions)
-
-웹 계약·인증 검사는 MockMvc를 사용하고, 저장·권한·동시성·롤백·알림 선점 검사는 실제 MySQL을 사용한다.
-
-## 서버 실행
-
-```powershell
-.\scripts\load-env.ps1
 .\gradlew.bat bootRun
 ```
 
-Started IncidentDeskApplication 로그로 시작을 확인한다.
-
-서버를 실행한 터미널은 열어 두고, 다른 PowerShell에서 확인한다.
-
-```powershell
-curl.exe -i http://127.0.0.1:8081/api/health
-```
-
-HTTP 200과 status=UP이 기준이다. 이 API는 애플리케이션의 HTTP 응답 여부를 확인하며 DB 연결은 검사하지 않는다.
-
-## 이벤트 접수와 사건 조회 예시
-
-프로젝트 폴더의 다른 PowerShell에서 실행한다.
+`Started IncidentDeskApplication` 로그를 확인한 뒤, 프로젝트 폴더에서 **두 번째 PowerShell**을 열어 실행합니다.
 
 ```powershell
 .\scripts\load-env.ps1
-
-$base = "http://127.0.0.1:8081"
-
-$body = @{
-    serviceKey = "demo-" + [Guid]::NewGuid().ToString("N")
-    externalEventId = "evt-001"
-    incidentKey = "payment-approval-failure"
-    title = "Simulated payment approval failure"
-} | ConvertTo-Json -Compress
-
-$eventRequest = @{
-    Uri = "$base/api/events"
-    Method = "Post"
-    Headers = @{ "X-API-Key" = $env:INGESTION_API_KEY }
-    ContentType = "application/json; charset=utf-8"
-    Body = [System.Text.Encoding]::UTF8.GetBytes($body)
-}
-
-$receipt = Invoke-RestMethod @eventRequest
-$receipt | ConvertTo-Json
-
-$detailRequest = @{
-    Uri = "$base/api/incidents/$($receipt.incidentId)"
-    Method = "Get"
-    Headers = @{
-        Authorization = "Bearer $($env:OPERATOR_ONCALL_01_TOKEN)"
-    }
-}
-
-Invoke-RestMethod @detailRequest
+curl.exe -i http://127.0.0.1:8081/api/health
 ```
 
-접수 결과에는 eventId, incidentId, status, receivedAt, eventCreated, incidentCreated가 포함된다.
+기본 서버 주소는 `http://127.0.0.1:8081`이고 MySQL 호스트 포트는 `3307`입니다. 헬스 API의 `200 OK`와 `status=UP`은 서버가 HTTP 요청에 응답한다는 뜻입니다. DB 저장은 아래 이벤트 접수로 확인할 수 있습니다.
 
-배정·인계·확인·해결과 오류 응답은 [API 계약](docs/api.md)에 있다.
+### 3. 같은 이벤트를 두 번 보내기
 
-## 알림 처리와 한계
-
-알림 스케줄러는 기본 비활성이다. 별도의 HTTP 수신 서버를 준비한 뒤 incident.notification.scheduling-enabled 설정으로 활성화한다.
-
-- 선점 횟수는 최대 3회다. 전송 전에 중단돼도 횟수를 사용한다.
-- HTTP 성공 직후 결과 저장이 실패하면 동일 알림이 재전송될 수 있다.
-- 재전송에는 같은 알림 ID를 Idempotency-Key로 전달한다.
-- 외부 수신자의 영속적인 중복 처리 방지가 필요하다.
-- SENT는 수신 서버의 2xx 응답과 결과 저장 성공을 뜻한다.
-- 실제 이메일·SMS의 최종 도착과 정확히 한 번 전달은 보장하지 않는다.
-
-현재 운영자는 oncall-01과 oncall-02다. 서비스별 권한 분리, 외부 운영 배포, 부하 성능 측정은 현재 검증 범위에 포함하지 않는다.
-
-## 종료
-
-서버는 실행 터미널에서 Ctrl+C로 종료한다.
+두 번째 PowerShell에서 아래 블록을 실행하면 첫 접수와 재전송 결과가 한 표에 표시됩니다. 실행할 때마다 새 서비스 키를 만들어 이전 시연 데이터와 구분합니다.
 
 ```powershell
-docker compose down
+$base = 'http://127.0.0.1:8081'
+$body = @{
+    serviceKey      = 'demo-' + [Guid]::NewGuid().ToString('N')
+    incidentKey     = 'payment-refund-failure'
+    externalEventId = 'evt-001'
+    title           = 'Simulated payment refund failure'
+} | ConvertTo-Json -Compress
+
+$request = @{
+    Uri             = "$base/api/events"
+    Method          = 'Post'
+    Headers         = @{ 'X-API-Key' = $env:INGESTION_API_KEY }
+    ContentType     = 'application/json; charset=utf-8'
+    Body            = [System.Text.Encoding]::UTF8.GetBytes($body)
+    UseBasicParsing = $true
+    ErrorAction     = 'Stop'
+}
+
+$results = foreach ($attempt in 1..2) {
+    $response = Invoke-WebRequest @request
+    $receipt = $response.Content | ConvertFrom-Json
+
+    [pscustomobject]@{
+        Attempt         = $attempt
+        HTTP            = $response.StatusCode
+        EventId         = $receipt.eventId
+        IncidentId      = $receipt.incidentId
+        EventCreated    = $receipt.eventCreated
+        IncidentCreated = $receipt.incidentCreated
+    }
+}
+$results | Format-Table -AutoSize
 ```
 
-MySQL 데이터는 Docker 볼륨에 보관한다.
+첫 요청은 `201`과 두 생성 플래그 `True`, 두 번째 요청은 `200`과 두 플래그 `False`가 기대값입니다. 두 응답의 `EventId`와 `IncidentId`는 각각 일치해야 합니다.
+
+같은 터미널에서 생성된 사건도 조회할 수 있습니다.
+
+```powershell
+Invoke-RestMethod `
+    -Method Get `
+    -Uri "$base/api/incidents/$($results[0].IncidentId)" `
+    -Headers @{ Authorization = "Bearer $env:OPERATOR_ONCALL_01_TOKEN" }
+```
+
+### 4. 자동 검사와 종료
+
+```powershell
+.\gradlew.bat check --rerun-tasks
+Start-Process .\build\reports\tests\test\index.html
+```
+
+`check`는 코드 서식 검사와 전체 테스트를 실행합니다. 종료할 때는 서버 터미널에서 `Ctrl+C`를 누른 뒤 `docker compose down`을 실행합니다. DB 데이터는 Docker 볼륨에 보관됩니다.
+
+### 환경 변수
+
+최초 실행 시 `setup-env.ps1`이 로컬 `.env`를 생성합니다. 새 PowerShell에서는 `load-env.ps1`로 현재 터미널에 설정을 불러옵니다.
+
+| 변수 | 용도 |
+| --- | --- |
+| `MYSQL_ROOT_PASSWORD` | MySQL 초기화용 관리자 비밀번호 |
+| `DB_PASSWORD` | 애플리케이션 DB 계정 비밀번호 |
+| `INGESTION_API_KEY` | 이벤트 접수 API의 `X-API-Key` |
+| `OPERATOR_ONCALL_01_TOKEN` | 운영자 `oncall-01` 인증 |
+| `OPERATOR_ONCALL_02_TOKEN` | 운영자 `oncall-02` 인증 |
+| `MYSQL_PORT` | 호스트에서 접속할 MySQL 포트. 기본값 `3307` |
+
+Git에는 `.env.example`을 보관하고 실제 비밀값이 담긴 `.env`는 제외합니다. 기존 Docker 볼륨을 재사용할 경우 `.env`의 비밀번호를 바꿔도 MySQL 계정에는 자동 반영되지 않습니다. 알림 스케줄러는 기본 비활성이며, 전송을 실행하려면 별도 HTTP 수신 서버와 `incident.notification.scheduling-enabled` 설정이 필요합니다.
 
 ## 기술 문서
 
-- [요구사항](docs/requirements.md)
-- [API 계약](docs/api.md)
-- [데이터 모델](docs/data-model.md)
-- [검증 기록](docs/verification.md)
-- [보안 설계](docs/security.md)
-- [이벤트 재전송 처리](docs/idempotency.md)
-- [사건 연결 설계](docs/incident-grouping.md)
-- [알림 선점·전송·복구](docs/notifications.md)
-- [트러블슈팅](docs/troubleshooting.md)
-- [인수인계](docs/handoff.md)
+| 목적 | 문서 |
+| --- | --- |
+| 프로젝트의 사용자, 요구사항, 완료 기준 확인 | [요구사항](docs/requirements.md) |
+| 요청·응답 예시와 오류 코드 확인 | [API 계약](docs/api.md) |
+| 데이터 구조와 인증 경계 확인 | [데이터 모델](docs/data-model.md) · [보안 설계](docs/security.md) |
+| 구현 당시 선택한 방법과 실패 처리 확인 | [재전송 처리](docs/idempotency.md) · [사건 연결](docs/incident-grouping.md) · [알림 복구](docs/notifications.md) |
+| 검증 결과와 작업 재현 | [검증 기록](docs/verification.md) · [트러블슈팅](docs/troubleshooting.md) · [인수인계](docs/handoff.md) |
 
-## 진행 원칙
-
-AI와 함께 구현하며, 코드 흐름과 설계 이유를 직접 설명하고 수정할 수 있는 상태를 목표로 한다. 기술적 판단은 코드·테스트·문서와 확인한 결과를 연결해 기록한다.
+개인 프로젝트로 AI와 함께 구현했습니다. 주요 기술 판단은 관련 코드, 테스트, 실제 시연 기록을 연결해 확인할 수 있도록 정리했습니다.
