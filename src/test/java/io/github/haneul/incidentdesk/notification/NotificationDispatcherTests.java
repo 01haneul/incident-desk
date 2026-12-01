@@ -35,6 +35,26 @@ class NotificationDispatcherTests {
   @MockitoBean private NotificationSender sender;
 
   @Test
+  void rejectsInvalidNotificationType() {
+    String serviceKey = "check-" + UUID.randomUUID();
+    try {
+      long id =
+          ingestionService.receive(serviceKey, "Check", "evt-1", "check").receipt().incidentId();
+      statusService.assign(id, "oncall-01");
+      org.junit.jupiter.api.Assertions.assertThrows(
+          org.springframework.dao.DataIntegrityViolationException.class,
+          () ->
+              jdbc.update(
+                  "UPDATE incident_notifications SET notification_type='invalid' WHERE"
+                      + " incident_id=?",
+                  id));
+    } finally {
+      jdbc.update("DELETE FROM events WHERE service_key = ?", serviceKey);
+      jdbc.update("DELETE FROM incidents WHERE service_key = ?", serviceKey);
+    }
+  }
+
+  @Test
   void processesOnlyTheConfiguredBatch() {
     String serviceKey = "batch-" + UUID.randomUUID();
     try {

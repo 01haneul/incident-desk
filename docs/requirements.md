@@ -83,7 +83,7 @@
 - 사건 API는 운영자별 Bearer 토큰으로 인증한다.
 - 기본 설정의 운영자는 oncall-01과 oncall-02다.
 - 실제 비밀값은 로컬 .env로 관리하고 Git에서 제외한다.
-- Docker Compose로 MySQL 8.0.46과 SQL 001~008을 준비한다.
+- Docker Compose로 MySQL 8.0.46과 SQL 001~009을 준비한다.
 - GitHub Actions에서 서식 검사와 전체 테스트를 실행한다.
 
 ## 8. 완료 판정과 후속 범위

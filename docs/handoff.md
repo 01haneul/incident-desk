@@ -37,7 +37,7 @@
 - Docker DB: 127.0.0.1:3307
 - 개발 DB: incident_desk
 - 테스트 DB: incident_desk_test
-- DB 구조: SQL 001~008
+- DB 구조: SQL 001~009
 
 실제 비밀값은 로컬 .env에 있다. Git에는 .env.example만 저장한다.
 

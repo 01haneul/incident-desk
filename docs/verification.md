@@ -151,3 +151,11 @@ Start-Process .\build\reports\tests\test\index.html
 
 이번 검증은 실행 중인 Spring Boot 서버와 개발 DB incident_desk를 대상으로 수행했다. 자동 테스트 통과와 별도로, 실제 HTTP 요청의 응답과 개발 DB의 사건·이력·알림 상태를 대조했다.
 
+
+## 백엔드 보완 5건 검증 상태
+
+- 통과: 변경 Java 파일의 google-java-format 1.34.1 검사, git diff --check, healthcheck.sh의 bash -n 구문 검사.
+- 통과: Java 21에서 인증기와 SecretVerifier를 컴파일하고 운영자 3명의 토큰 인증과 중복 토큰 생성 거절을 확인했다.
+- 검증 보류: Gradle 배포본 다운로드가 차단되어 전체 check와 Spring/MySQL 통합 테스트는 실행되지 않았다.
+- 검증 보류: MySQL 8.0.46에서 009 적용, 기존 볼륨의 healthcheck, claimDue의 EXPLAIN 실측 및 이 변경의 GitHub Actions 결과.
+- 기존 108건은 변경 전 기록이다.

@@ -120,7 +120,7 @@ docker compose up -d --wait --wait-timeout 180 mysql
 docker compose ps
 ```
 
-`mysql`이 `healthy`로 표시되면 DB가 준비된 상태입니다. 최초 빈 볼륨에서는 초기화 스크립트가 개발 DB `incident_desk`와 테스트 DB `incident_desk_test`를 만들고 SQL `001`~`008`을 적용합니다.
+`mysql`이 `healthy`로 표시되면 DB가 준비된 상태입니다. 최초 빈 볼륨에서는 초기화 스크립트가 개발 DB `incident_desk`와 테스트 DB `incident_desk_test`를 만들고 SQL `001`~`009`을 적용합니다.
 
 ### 2. 서버 시작
 

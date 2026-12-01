@@ -71,3 +71,22 @@ FAILED 알림을 수동 재처리할 때는 수신 여부와 실패 원인을 �
 OS 강제 종료 대신 중단 상태와 DB 오류를 테스트에서 재현했다.
 
 한 번 실행하면 순차적으로 최대 `incident.notification.batch-size`건(기본 10)을 처리합니다. dispatchOne이 false를 반환하면 즉시 종료합니다. 다음 실행은 현재 실행 종료 후 poll-delay-ms만큼 기다립니다. 이 상한은 시도 건수이며 초당 성공 건수는 수신 서버의 응답 시간에 따라 달라집니다.
+
+알림은 발생 시점의 사실을 전달한다. 담당자가 나중에 바뀌어도 등록된 알림의 수신자와 종류를 유지한다.
+
+009는 개발·테스트 DB에서 알림 종류를 대문자 ASSIGNED와 TRANSFERRED로 제한한다. 기존 볼륨은 컨테이너 시작 시 초기화 SQL이 재실행되지 않는다. 두 DB에 009 미적용인 기존 008 환경에서는 다음 명령을 한 번 실행한다.
+
+```powershell
+docker compose up -d mysql
+docker compose exec -T mysql bash -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot < /bootstrap/sql/009_constrain_notification_type.sql'
+```
+
+claimDue 실행 계획은 데이터 분포에 따라 달라진다. [확인 필요: MySQL 8.0.46에서 아래 쿼리의 type, key, rows, Extra 실측]
+
+```sql
+EXPLAIN SELECT id, incident_id, recipient_key, notification_type, attempt_count
+FROM incident_notifications
+WHERE (status = 'PENDING' AND next_attempt_at <= UTC_TIMESTAMP(6))
+   OR (status = 'PROCESSING' AND lease_until <= UTC_TIMESTAMP(6))
+ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED;
+```
