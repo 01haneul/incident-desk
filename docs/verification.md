@@ -167,3 +167,16 @@ Start-Process .\build\reports\tests\test\index.html
 - 테스트 보고서 업로드를 확인했다. 기존 개발 DB 볼륨에 대한 009 적용과 claimDue 쿼리의 EXPLAIN 실측은 검증 보류다.
 
 [GitHub Actions 실행 결과](https://github.com/01haneul/incident-desk/actions/runs/46592537511)
+
+### 기존 MySQL 볼륨의 009 적용과 알림 조회 계획
+
+2026-12-01, 사용자 PC의 기존 Docker MySQL 8.0.46 볼륨에서 확인했다.
+
+| 확인 항목 | 관찰한 결과 | 판정 |
+| --- | --- | --- |
+| 적용 전 | 개발·테스트 DB 모두 `chk_notification_type` 적용 건수 0 | 기존 볼륨에 009 미적용 확인 |
+| 009 적용 후 | `incident_desk`, `incident_desk_test` 모두 제약 활성화 확인 | 통과 |
+| 앱 계정 헬스체크 | `bash /bootstrap/healthcheck.sh` 종료 코드 0 | 통과 |
+| `claimDue` 실행 계획 | 009 적용 전 개발 DB 알림 4건에서 `idx_notification_due` 사용, `type=range`, 추정 `rows=5`, 추가 정렬 확인 | 실측 기록 완료 |
+
+[알림 조회 쿼리와 EXPLAIN 결과](notifications.md)

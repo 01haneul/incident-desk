@@ -81,7 +81,7 @@ docker compose up -d mysql
 docker compose exec -T mysql bash -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; mysql -uroot < /bootstrap/sql/009_constrain_notification_type.sql'
 ```
 
-claimDue 실행 계획은 데이터 분포에 따라 달라진다. [확인 필요: MySQL 8.0.46에서 아래 쿼리의 type, key, rows, Extra 실측]
+개발 DB의 알림 4건을 대상으로 한 claimDue EXPLAIN 결과는 `type=range`, `key=idx_notification_due`, `rows=5`, `Extra=Using index condition; Using where; Using filesort`였다. `rows`는 옵티마이저의 추정치이며, 실행 시간과 처리량은 측정하지 않았다.
 
 ```sql
 EXPLAIN SELECT id, incident_id, recipient_key, notification_type, attempt_count
