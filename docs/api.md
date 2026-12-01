@@ -266,3 +266,7 @@ actionType은 ASSIGNED, TRANSFERRED, ACKNOWLEDGED, RESOLVED다.
 인계 응답을 잃은 경우 같은 토큰과 대상으로 재요청할 수 있다. 현재 담당자가 요청 대상이며 사건의 마지막 이력이 같은 수행자의 동일 인계이면 200을 반환하고 이력과 알림을 추가하지 않는다. 이후 다른 담당자에게 인계했다면 이전 수행자의 재요청은 403이다.
 
 배정 요청의 `assigneeKey`는 향후 관리자 배정용으로 남겨 둔 필드다. 현재는 인증된 본인 키만 허용한다.
+
+## 사건 목록
+
+`GET /api/incidents?status=OPEN&unassigned=true`는 운영자 Bearer 토큰이 필요하다(누락 시 401). status와 unassigned는 선택값이다. true는 미배정, false는 배정, 생략은 전체다. createdAt, incidentId 오름차순으로 최대 50개를 JSON 배열로 반환한다. 항목에는 incidentId, serviceKey, title, status, assigneeKey, createdAt이 포함된다.

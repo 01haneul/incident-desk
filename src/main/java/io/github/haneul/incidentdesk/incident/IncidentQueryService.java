@@ -32,6 +32,36 @@ public class IncidentQueryService {
         incident.getCreatedAt().toInstant(ZoneOffset.UTC));
   }
 
+  public record Summary(
+      long incidentId,
+      String serviceKey,
+      String title,
+      String status,
+      String assigneeKey,
+      Instant createdAt) {}
+
+  public List<Summary> list(IncidentStatus status, Boolean unassigned) {
+    return jdbc.query(
+        """
+        SELECT id, service_key, title, status, assignee_key, created_at FROM incidents
+        WHERE (? IS NULL OR status = ?)
+          AND (? IS NULL OR (assignee_key IS NULL) = ?)
+        ORDER BY created_at, id LIMIT 50
+        """,
+        (rs, row) ->
+            new Summary(
+                rs.getLong("id"),
+                rs.getString("service_key"),
+                rs.getString("title"),
+                rs.getString("status"),
+                rs.getString("assignee_key"),
+                rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)),
+        status == null ? null : status.name(),
+        status == null ? null : status.name(),
+        unassigned,
+        unassigned);
+  }
+
   public List<HistoryEntry> getHistory(Long incidentId, long afterId) {
     if (!incidentRepository.existsById(incidentId)) {
       throw new IncidentNotFoundException();

@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/incidents/{incidentId}")
+@RequestMapping("/api/incidents")
 public class IncidentController {
 
   private final IncidentQueryService queries;
@@ -28,31 +28,38 @@ public class IncidentController {
   }
 
   @GetMapping
+  public List<IncidentQueryService.Summary> list(
+      @RequestParam(required = false) IncidentStatus status,
+      @RequestParam(required = false) Boolean unassigned) {
+    return queries.list(status, unassigned);
+  }
+
+  @GetMapping("/{incidentId}")
   public IncidentDetailResponse getDetail(
       @PathVariable("incidentId") @Positive(message = "사건 번호는 양의 정수여야 합니다.") Long incidentId) {
     return queries.getDetail(incidentId);
   }
 
-  @GetMapping("/history")
+  @GetMapping("/{incidentId}/history")
   public List<IncidentQueryService.HistoryEntry> getHistory(
       @PathVariable("incidentId") @Positive Long incidentId,
       @RequestParam(name = "afterId", defaultValue = "0") @PositiveOrZero long afterId) {
     return queries.getHistory(incidentId, afterId);
   }
 
-  @PostMapping("/acknowledge")
+  @PostMapping("/{incidentId}/acknowledge")
   public StatusResponse acknowledge(
       @PathVariable("incidentId") @Positive Long incidentId, Principal principal) {
     return new StatusResponse(incidentId, statuses.acknowledge(incidentId, principal.getName()));
   }
 
-  @PostMapping("/resolve")
+  @PostMapping("/{incidentId}/resolve")
   public StatusResponse resolve(
       @PathVariable("incidentId") @Positive Long incidentId, Principal principal) {
     return new StatusResponse(incidentId, statuses.resolve(incidentId, principal.getName()));
   }
 
-  @PostMapping("/assign")
+  @PostMapping("/{incidentId}/assign")
   public AssignmentResponse assign(
       @PathVariable("incidentId") @Positive Long incidentId,
       @Valid @RequestBody AssignmentRequest request,
@@ -66,7 +73,7 @@ public class IncidentController {
     return new AssignmentResponse(incidentId, principal.getName());
   }
 
-  @PostMapping("/transfer")
+  @PostMapping("/{incidentId}/transfer")
   public AssignmentResponse transfer(
       @PathVariable("incidentId") @Positive Long incidentId,
       @Valid @RequestBody TransferRequest request,

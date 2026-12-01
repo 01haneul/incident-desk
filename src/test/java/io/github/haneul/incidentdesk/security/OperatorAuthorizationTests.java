@@ -233,6 +233,36 @@ class OperatorAuthorizationTests {
     }
   }
 
+  @Test
+  void listsOnlyOldestFiftyMatchingIncidents() throws Exception {
+    for (int i = 0; i < 51; i++) {
+      jdbc.update(
+          """
+          INSERT INTO incidents(service_key, title, status, created_at)
+          VALUES (?, ?, 'OPEN', '2000-01-01')
+          """,
+          serviceKey,
+          "list-" + i);
+    }
+    statuses.assign(id, "oncall-01");
+    statuses.acknowledge(id, "oncall-01");
+    mvc.perform(get("/api/incidents")).andExpect(status().isUnauthorized());
+    mvc.perform(auth(get("/api/incidents?status=OPEN&unassigned=true"), FIRST))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(50))
+        .andExpect(jsonPath("$[0].title").value("list-0"))
+        .andExpect(jsonPath("$[49].title").value("list-49"));
+    mvc.perform(auth(get("/api/incidents?status=ACKNOWLEDGED&unassigned=false"), FIRST))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[*].incidentId", org.hamcrest.Matchers.hasItem((int) id)));
+    mvc.perform(auth(get("/api/incidents?status=ACKNOWLEDGED&unassigned=true"), FIRST))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath(
+                "$[*].incidentId",
+                org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem((int) id))));
+  }
+
   private void transferToSecond() {
     statuses.assign(id, "oncall-01");
     statuses.transfer(id, "oncall-01", "oncall-02");

@@ -78,6 +78,8 @@
 | 담당자와 사건 상태 변경 | [IncidentStatusService](src/main/java/io/github/haneul/incidentdesk/incident/IncidentStatusService.java) | [사건 관련 테스트](src/test/java/io/github/haneul/incidentdesk/incident) |
 | 알림 전송과 결과 반영 | [NotificationDispatcher](src/main/java/io/github/haneul/incidentdesk/notification/NotificationDispatcher.java) | [알림 전송 테스트](src/test/java/io/github/haneul/incidentdesk/notification/NotificationDispatcherTests.java) |
 
+운영자는 `GET /api/incidents?status=OPEN&unassigned=true`로 오래된 미배정 사건부터 최대 50건을 조회할 수 있습니다.
+
 ## 데이터 모델
 
 | 테이블 | 한 행이 의미하는 것 |

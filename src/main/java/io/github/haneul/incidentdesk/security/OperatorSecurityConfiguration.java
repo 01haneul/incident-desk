@@ -29,7 +29,7 @@ public class OperatorSecurityConfiguration {
       HttpSecurity http, OperatorTokenAuthenticator authenticator) throws Exception {
     var errors = new SecurityErrorHandler();
 
-    return http.securityMatcher("/api/incidents/**")
+    return http.securityMatcher("/api/incidents", "/api/incidents/**")
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .securityContext(context -> context.requireExplicitSave(true))
