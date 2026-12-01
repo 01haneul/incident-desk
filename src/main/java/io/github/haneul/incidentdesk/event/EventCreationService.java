@@ -9,7 +9,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-// 기존 OPEN 사건을 찾거나 새 사건을 만든 뒤 이벤트를 저장한다.
+// 기존 미해결 사건을 찾거나 새 사건을 만든 뒤 이벤트를 저장한다.
 // 사건 생성과 이벤트 저장은 하나의 트랜잭션으로 처리한다.
 @Service
 public class EventCreationService {
@@ -28,7 +28,7 @@ public class EventCreationService {
   public EventIngestionService.Result create(
       String serviceKey, String title, String externalEventId, String incidentKey) {
     Optional<Incident> existingIncident =
-        incidentKey == null ? Optional.empty() : findOpenIncident(serviceKey, incidentKey);
+        incidentKey == null ? Optional.empty() : findUnresolvedIncident(serviceKey, incidentKey);
 
     boolean incidentCreated = existingIncident.isEmpty();
 
@@ -56,7 +56,7 @@ public class EventCreationService {
   }
 
   // create 메서드가 시작한 트랜잭션 안에서 기존 사건 조회
-  Optional<Incident> findOpenIncident(String serviceKey, String incidentKey) {
-    return incidentRepository.findOpenByServiceKeyAndIncidentKey(serviceKey, incidentKey);
+  Optional<Incident> findUnresolvedIncident(String serviceKey, String incidentKey) {
+    return incidentRepository.findUnresolvedByServiceKeyAndIncidentKey(serviceKey, incidentKey);
   }
 }

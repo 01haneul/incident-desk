@@ -31,7 +31,7 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
             AND i.active_incident_key = :incidentKey
           """,
       nativeQuery = true)
-  Optional<Incident> findOpenByServiceKeyAndIncidentKey(
+  Optional<Incident> findUnresolvedByServiceKeyAndIncidentKey(
       @Param("serviceKey") String serviceKey, @Param("incidentKey") String incidentKey);
 
   @Modifying(clearAutomatically = true)

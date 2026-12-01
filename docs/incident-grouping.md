@@ -80,3 +80,48 @@ UNIQUE(service_key, active_incident_key)로 같은 기준의 미해결 사건 �
 담당자의 확인은 대응 시작을 뜻한다. 확인 후에도 같은 장애의 이벤트를 한 사건에 모으고, 해결한 시점에 연결 키를 해제한다.
 
 [미해결 사건 연결 마이그레이션](../database/010_group_unresolved_incidents.sql)
+
+## 8. 기존 009 볼륨에 010 적용
+
+빈 볼륨에서는 초기화 스크립트가 SQL을 번호순으로 실행한다. 기존 볼륨은 초기화를 건너뛴다. 따라서 009까지 적용된 DB는 MySQL이 실행 중이어도 010을 요구하는 헬스체크에서 실패할 수 있다.
+
+기존 데이터를 유지한 채 마이그레이션하려면 서버와 테스트의 DB 쓰기를 잠시 중단한다. 해당 볼륨을 사용하던 프로젝트 폴더에서 MySQL만 시작한다. 이 단계에서는 `--wait`를 생략한다.
+
+```powershell
+docker compose up -d mysql
+```
+
+다음 쿼리를 개발·테스트 DB 각각에 실행한다. `incident_key`가 NULL인 사건은 그룹화 대상에서 제외한다. 같은 서비스·키의 미해결 사건이 둘 이상이면 010의 유니크 제약과 충돌한다.
+
+```powershell
+$query = @"
+SELECT service_key, incident_key, COUNT(*) AS active_count,
+       GROUP_CONCAT(id ORDER BY id) AS incident_ids
+FROM incidents
+WHERE status IN ('OPEN', 'ACKNOWLEDGED') AND incident_key IS NOT NULL
+GROUP BY service_key, incident_key
+HAVING COUNT(*) > 1;
+"@
+foreach ($db in 'incident_desk', 'incident_desk_test') {
+    Write-Host $db
+    $query | docker compose exec -T mysql sh -c 'export MYSQL_PWD=$DB_PASSWORD; exec mysql -uincident_app --table $1' sh $db
+    if ($LASTEXITCODE -ne 0) { throw "조회 실패: $db" }
+}
+```
+
+양쪽 조회가 성공하고 결과 행이 모두 0건일 때만 다음 명령을 실행한다. 충돌 행이 있으면 출력된 사건 ID로 담당자와 대응 이력을 검토하고 충돌을 해소한 뒤 다시 조회한다.
+
+```powershell
+docker compose exec -T mysql sh -c 'export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot < /bootstrap/sql/010_group_unresolved_incidents.sql'
+if ($LASTEXITCODE -eq 0) {
+    docker compose up -d --wait --wait-timeout 180 mysql
+}
+```
+
+두 DB의 `ALTER TABLE`은 개별적으로 커밋된다. 중간에 실패했다면 각 DB에서 `SHOW CREATE TABLE incidents`로 `active_incident_key`의 생성 식을 확인한다. `ACKNOWLEDGED`가 아직 포함되지 않은 DB에만 010 파일의 해당 `ALTER TABLE`을 적용한 뒤 헬스체크를 다시 실행한다.
+
+## 9. 마이그레이션 이력 관리의 한계와 개선 계획
+
+번호가 붙은 SQL 원본은 Git에서 관리한다. 빈 볼륨은 자동 초기화하고 기존 DB에는 필요한 변경을 수동 적용한다. 현재 헬스체크는 두 DB의 009 제약과 010 생성 식을 검사한다. 각 SQL의 적용 시각·순서·체크섬은 기록하지 않으므로 헬스체크만으로 전체 적용 이력을 확인할 수 없다.
+
+후속 개선 후보는 Flyway다. 도입 전에는 기존 개발·테스트 스키마의 실제 상태를 대조해 기준 버전을 정한다. 빈 DB 설치와 기존 볼륨 업그레이드를 각각 검증하고, 이후 스키마별 이력 테이블에서 적용 버전과 체크섬을 확인한다.

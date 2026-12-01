@@ -112,7 +112,7 @@ class EventIngestionServiceGroupingConcurrencyTests {
               return existing;
             })
         .when(creationSpy)
-        .findOpenIncident(serviceKey, INCIDENT_KEY);
+        .findUnresolvedIncident(serviceKey, INCIDENT_KEY);
 
     String secondExternalId = sameExternalEventId ? "evt-001" : "evt-002";
 
@@ -147,7 +147,7 @@ class EventIngestionServiceGroupingConcurrencyTests {
 
       assertCounts(1, 1);
 
-      verify(creationSpy, times(2)).findOpenIncident(serviceKey, INCIDENT_KEY);
+      verify(creationSpy, times(2)).findUnresolvedIncident(serviceKey, INCIDENT_KEY);
     } else {
       // 서로 다른 이벤트는 각각 저장
       assertEquals(2, eventCreatedCount);
@@ -157,7 +157,7 @@ class EventIngestionServiceGroupingConcurrencyTests {
       assertCounts(1, 2);
 
       // 최초 조회 두 번과 사건 생성 충돌 후 재조회 한 번
-      verify(creationSpy, times(3)).findOpenIncident(serviceKey, INCIDENT_KEY);
+      verify(creationSpy, times(3)).findUnresolvedIncident(serviceKey, INCIDENT_KEY);
     }
   }
 

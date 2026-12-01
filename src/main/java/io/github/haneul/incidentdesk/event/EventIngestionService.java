@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.NEVER)
 public class EventIngestionService {
 
-  private static final String OPEN_INCIDENT_CONSTRAINT = "uk_incidents_service_active";
+  private static final String UNRESOLVED_INCIDENT_CONSTRAINT = "uk_incidents_service_active";
 
   private final EventCreationService eventCreationService;
   private final EventRepository eventRepository;
@@ -55,8 +55,8 @@ public class EventIngestionService {
         return reuseExisting(concurrentlyCreated.get(), title, incidentKey);
       }
 
-      // OPEN 사건 생성 충돌만 새 트랜잭션에서 한 번 재시도
-      if (incidentKey != null && groupingRetryAllowed && isOpenIncidentConflict(exception)) {
+      // 미해결 사건 생성 충돌만 새 트랜잭션에서 한 번 재시도
+      if (incidentKey != null && groupingRetryAllowed && isUnresolvedIncidentConflict(exception)) {
         return createWithRecovery(serviceKey, title, externalEventId, incidentKey, false);
       }
 
@@ -90,7 +90,7 @@ public class EventIngestionService {
     return new Result(receipt, false, false);
   }
 
-  private boolean isOpenIncidentConflict(Throwable exception) {
+  private boolean isUnresolvedIncidentConflict(Throwable exception) {
     Throwable cause = exception;
 
     while (cause != null) {
@@ -99,8 +99,8 @@ public class EventIngestionService {
 
         // MySQL이 테이블 이름을 붙여 반환하는 경우도 허용
         if (name != null
-            && (name.equals(OPEN_INCIDENT_CONSTRAINT)
-                || name.endsWith("." + OPEN_INCIDENT_CONSTRAINT))) {
+            && (name.equals(UNRESOLVED_INCIDENT_CONSTRAINT)
+                || name.endsWith("." + UNRESOLVED_INCIDENT_CONSTRAINT))) {
           return true;
         }
       }
