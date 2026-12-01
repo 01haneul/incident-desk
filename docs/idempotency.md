@@ -65,3 +65,5 @@ DB에 UNIQUE(service_key, external_event_id)를 적용한다. NULL은 여러 행
 - [트랜잭션 저장](../src/main/java/io/github/haneul/incidentdesk/event/EventCreationService.java)
 - [유니크 인덱스 SQL](../database/003_add_external_event_id.sql)
 - [인증 규칙](security.md)
+
+인계 응답을 잃은 경우 같은 토큰과 대상으로 재요청할 수 있다. 현재 담당자가 요청 대상이며 사건의 마지막 이력이 같은 수행자의 동일 인계이면 200을 반환하고 이력과 알림을 추가하지 않는다. 이후 다른 담당자에게 인계했다면 이전 수행자의 재요청은 403이다.

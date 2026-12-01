@@ -67,7 +67,13 @@ public class IncidentStatusService {
       return;
     }
 
-    requireOwner(find(incidentId), actorKey);
+    Incident incident = find(incidentId);
+    if (nextAssignee.equals(incident.getAssigneeKey())
+        && incidents.matchesLatestTransfer(incidentId, actorKey, nextAssignee) == 1) {
+      return;
+    }
+
+    requireOwner(incident, actorKey);
     throw new IncidentStatusConflictException();
   }
 

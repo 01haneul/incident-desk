@@ -11,6 +11,20 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
   @Query(
       value =
           """
+          SELECT COUNT(*) FROM (
+            SELECT action_type, actor_key, previous_assignee_key, new_assignee_key
+            FROM incident_history WHERE incident_id = :id ORDER BY id DESC LIMIT 1
+          ) last_action
+          WHERE action_type = 'TRANSFERRED' AND actor_key = :actor
+            AND previous_assignee_key = :actor AND new_assignee_key = :target
+          """,
+      nativeQuery = true)
+  int matchesLatestTransfer(
+      @Param("id") Long id, @Param("actor") String actor, @Param("target") String target);
+
+  @Query(
+      value =
+          """
           SELECT i.*
           FROM incidents i
           WHERE i.service_key = :serviceKey

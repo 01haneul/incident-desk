@@ -36,7 +36,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
       "spring.jpa.hibernate.ddl-auto=validate",
       "incident.ingestion.api-key=Test-Only-Ingestion-Key",
       "incident.operator.tokens.oncall-01=Test-Only-Operator-One-Token-00001",
-      "incident.operator.tokens.oncall-02=Test-Only-Operator-Two-Token-00002"
+      "incident.operator.tokens.oncall-02=Test-Only-Operator-Two-Token-00002",
+      "incident.operator.tokens.oncall-03=Test-Only-Operator-Three-Token-00003"
     })
 @AutoConfigureMockMvc
 class OperatorAuthorizationTests {
@@ -230,6 +231,43 @@ class OperatorAuthorizationTests {
     } else {
       assertUnchanged("ACKNOWLEDGED", "oncall-01", 2, 1);
     }
+  }
+
+  private void transferToSecond() {
+    statuses.assign(id, "oncall-01");
+    statuses.transfer(id, "oncall-01", "oncall-02");
+  }
+
+  private org.springframework.test.web.servlet.ResultActions replayTransfer() throws Exception {
+    return mvc.perform(
+        auth(post(path("/transfer")), FIRST)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"nextAssignee\":\"oncall-02\"}"));
+  }
+
+  @Test
+  void repeatsTransferWithoutAddingHistory() throws Exception {
+    transferToSecond();
+    replayTransfer()
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.assigneeKey").value("oncall-02"));
+    assertUnchanged("OPEN", "oncall-02", 2, 2);
+  }
+
+  @Test
+  void rejectsOldTransferAfterNextHandoff() throws Exception {
+    transferToSecond();
+    statuses.transfer(id, "oncall-02", "oncall-03");
+    replayTransfer().andExpect(status().isForbidden());
+    assertUnchanged("OPEN", "oncall-03", 3, 3);
+  }
+
+  @Test
+  void repeatedTransfersKeepOneTransferNotification() throws Exception {
+    transferToSecond();
+    replayTransfer().andExpect(status().isOk());
+    replayTransfer().andExpect(status().isOk());
+    assertUnchanged("OPEN", "oncall-02", 2, 2);
   }
 
   private boolean attempt(CountDownLatch start, Runnable action) throws Exception {
