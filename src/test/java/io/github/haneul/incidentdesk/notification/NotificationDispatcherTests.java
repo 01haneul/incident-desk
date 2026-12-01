@@ -41,13 +41,19 @@ class NotificationDispatcherTests {
       long id =
           ingestionService.receive(serviceKey, "Check", "evt-1", "check").receipt().incidentId();
       statusService.assign(id, "oncall-01");
-      org.junit.jupiter.api.Assertions.assertThrows(
-          org.springframework.dao.DataIntegrityViolationException.class,
-          () ->
-              jdbc.update(
-                  "UPDATE incident_notifications SET notification_type='invalid' WHERE"
-                      + " incident_id=?",
-                  id));
+      var failure =
+          org.junit.jupiter.api.Assertions.assertThrows(
+              org.springframework.dao.DataAccessException.class,
+              () ->
+                  jdbc.update(
+                      "UPDATE incident_notifications SET notification_type='invalid' WHERE"
+                          + " incident_id=?",
+                      id));
+      var cause =
+          org.junit.jupiter.api.Assertions.assertInstanceOf(
+              java.sql.SQLException.class, failure.getMostSpecificCause());
+      assertEquals(3819, cause.getErrorCode());
+      assertTrue(cause.getMessage().contains("chk_notification_type"));
     } finally {
       jdbc.update("DELETE FROM events WHERE service_key = ?", serviceKey);
       jdbc.update("DELETE FROM incidents WHERE service_key = ?", serviceKey);
