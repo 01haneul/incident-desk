@@ -108,6 +108,7 @@ HTTP 200:
   "serviceKey": "payment-api",
   "title": "Payment approval failed",
   "status": "OPEN",
+  "assigneeKey": null,
   "createdAt": "2026-12-01T00:30:00.123456Z"
 }
 ```

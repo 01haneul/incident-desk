@@ -89,6 +89,7 @@ class OperatorAuthenticationWebTests {
                   "payment-api",
                   "Simulated failure",
                   "OPEN",
+                  null,
                   Instant.parse("2026-11-30T00:00:00Z"));
             });
 

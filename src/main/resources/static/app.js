@@ -117,7 +117,17 @@ async function sendEvent() {
 }
 
 // 목록
+let listRequest = 0;
+
 async function loadList(append = false) {
+  const more = $("more");
+  if (append && (more.disabled || more.hidden)) return;
+  const request = ++listRequest;
+  more.disabled = true;
+  if (!append) {
+    state.lastListId = 0;
+    more.hidden = true;
+  }
   const filter = $("filter").value;
   const afterId = append ? state.lastListId : 0;
   const query = [filter, afterId ? `afterId=${afterId}` : ""].filter(Boolean).join("&");
@@ -125,6 +135,8 @@ async function loadList(append = false) {
     headers: asOperator(current()),
   });
 
+  if (request !== listRequest) return;
+  more.disabled = false;
   const list = $("incident-list");
   if (!append) list.replaceChildren();
   if (!items) return;
@@ -151,15 +163,6 @@ async function loadList(append = false) {
 }
 
 // 상세와 이력
-function currentAssignee(history) {
-  // 상세 응답에는 담당자가 없으므로 마지막 배정·인계 이력으로 표시한다.
-  let assignee = null;
-  for (const entry of history) {
-    if (entry.newAssigneeKey) assignee = entry.newAssigneeKey;
-  }
-  return assignee;
-}
-
 async function select(id, selectedRow) {
   state.selectedId = id;
 
@@ -184,7 +187,7 @@ async function renderDetail() {
 
   const headers = asOperator(current());
   const detail = await call(`사건 #${id} 조회`, `/api/incidents/${id}`, { headers });
-  const history = (await call(`사건 #${id} 이력`, `/api/incidents/${id}/history`, { headers })) ?? [];
+  const history = await call(`사건 #${id} 이력`, `/api/incidents/${id}/history`, { headers });
 
   if (request !== detailRequest) return;
 
@@ -193,7 +196,7 @@ async function renderDetail() {
     return;
   }
 
-  const assignee = currentAssignee(history);
+  const assignee = detail.assigneeKey;
   const me = current().key;
   const target = other().key;
 
@@ -221,7 +224,7 @@ async function renderDetail() {
   const timeline = el(
     "ol",
     { className: "history" },
-    history.map((entry) => {
+    (history ?? []).map((entry) => {
       const what = ACTION_LABELS[entry.actionType] ?? entry.actionType;
       const move = entry.newAssigneeKey
         ? ` ${entry.previousAssigneeKey ?? "없음"} → ${entry.newAssigneeKey}`
@@ -241,7 +244,10 @@ async function renderDetail() {
     meta,
     actions,
     el("h2", { text: "대응 이력" }),
-    history.length ? timeline : el("p", { className: "empty", text: "아직 이력이 없습니다." }),
+    history?.length ? timeline : el("p", {
+      className: "empty",
+      text: history === null ? "이력을 불러오지 못했습니다." : "아직 이력이 없습니다.",
+    }),
   );
 }
 

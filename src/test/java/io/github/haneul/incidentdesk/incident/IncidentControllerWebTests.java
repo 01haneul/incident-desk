@@ -39,7 +39,8 @@ class IncidentControllerWebTests {
     Instant createdAt = Instant.parse("2026-11-24T07:39:07.814095Z");
 
     IncidentDetailResponse detail =
-        new IncidentDetailResponse(1L, "payment-api", "Payment approval failed", "OPEN", createdAt);
+        new IncidentDetailResponse(
+            1L, "payment-api", "Payment approval failed", "OPEN", "oncall-02", createdAt);
 
     given(incidentQueryService.getDetail(1L)).willReturn(detail);
 
@@ -51,6 +52,7 @@ class IncidentControllerWebTests {
         .andExpect(jsonPath("$.serviceKey").value("payment-api"))
         .andExpect(jsonPath("$.title").value("Payment approval failed"))
         .andExpect(jsonPath("$.status").value("OPEN"))
+        .andExpect(jsonPath("$.assigneeKey").value("oncall-02"))
         .andExpect(jsonPath("$.createdAt").value(createdAt.toString()));
   }
 

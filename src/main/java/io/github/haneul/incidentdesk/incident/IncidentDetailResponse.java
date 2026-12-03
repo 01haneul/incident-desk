@@ -6,4 +6,9 @@ import java.time.Instant;
 // DB 엔티티와 API 응답 구조를 분리한다.
 
 public record IncidentDetailResponse(
-    Long incidentId, String serviceKey, String title, String status, Instant createdAt) {}
+    Long incidentId,
+    String serviceKey,
+    String title,
+    String status,
+    String assigneeKey,
+    Instant createdAt) {}
