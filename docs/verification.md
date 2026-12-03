@@ -203,3 +203,9 @@ incident_desk_test : 010 적용 완료
 기능 동작은 별도 새 볼륨의 HTTP 시연에서 확인했다. 첫 알림은 이벤트 1·사건 1(201), 확인 후 반복 알림은 이벤트 2·사건 1(200), 해결 후 재발은 이벤트 3·사건 2(201)였다.
 
 [기존 볼륨 적용 절차](incident-grouping.md) · [010 변경의 main CI](https://github.com/01haneul/incident-desk/actions/runs/46599117046)
+
+### 2026-12-02 로컬 API 시연 화면 검증
+
+- 사건 #1 → #3을 연속 선택한 뒤, 목록의 선택 표시와 오른쪽 상세가 모두 사건 #3(OPEN)으로 유지되는 것을 확인했다.
+
+- 2026-12-02 · Chrome DevTools의 Network 기록을 비운 뒤 사건 #3을 한 번 선택했다. `GET /api/incidents/3`과 `GET /api/incidents/3/history`가 각각 200으로 응답했고, `GET /api/incidents` 목록 재조회는 발생하지 않았다.

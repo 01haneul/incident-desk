@@ -29,6 +29,7 @@ public class IncidentQueryService {
         incident.getServiceKey(),
         incident.getTitle(),
         incident.getStatus().name(),
+        incident.getAssigneeKey(),
         incident.getCreatedAt().toInstant(ZoneOffset.UTC));
   }
 

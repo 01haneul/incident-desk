@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Incident Desk 상황판 | 결제 환불 장애 시나리오</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101418;
+      --ink: #f4f3ec;
+      --muted: #aeb8b9;
+      --line: #364047;
+      --alarm: #ff5a4a;
+      --beacon: #f3c64e;
+      --clear: #8fe0b0;
+      --text: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 18% 0%, #303a40 0, transparent 48%),
+        var(--bg);
+      font: 16px/1.6 var(--text);
+    }
+
+    h1, h2, h3, p, ol { margin: 0 }
+
+    /* 화면 한 장: 위쪽 머리말, 아래쪽 본문(무대 + 오른쪽 기록 칸)이 남은 높이를 나눠 쓴다. */
+    .board {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      gap: 16px;
+      height: 100vh;
+      height: 100dvh;
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 18px 28px 22px;
+    }
+
+    .main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+      gap: 18px;
+      min-height: 0;
+    }
+
+    /* 상단: 상황판 제목과 장 구분 */
+    .masthead {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+    }
+
+    .masthead h1 {
+      font: 800 clamp(24px, 2.4vw, 34px)/1.15 var(--text);
+      letter-spacing: -.01em;
+    }
+
+    .masthead p { color: var(--muted); font-size: 13px; margin-top: 2px }
+
+    .chapters {
+      display: flex;
+      gap: 6px;
+      list-style: none;
+      padding: 0;
+      font-size: 13px;
+    }
+
+    .chapters li {
+      padding: 4px 11px;
+      color: var(--muted);
+      border: 1px solid #3b464c;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    .chapters li.done { color: var(--ink); border-color: #55636a }
+
+    .chapters li.now {
+      color: #14291e;
+      font-weight: 700;
+      border-color: #b7e5c8;
+      background: linear-gradient(#bce9cc, #94cfa9);
+    }
+
+    /* 무대: 1번 버전의 입체 판 위에 지도와 장면 문장을 올린다. */
+    .stage {
+      position: relative;
+      isolation: isolate;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+      min-height: 0;
+      overflow: hidden;
+      border: 1px solid #535e63;
+      border-bottom-color: #12181c;
+      border-radius: 18px;
+      background: linear-gradient(125deg, #303a40 0%, #242d32 50%, #1b2328 100%);
+      box-shadow:
+        inset 0 1px 0 #ffffff22,
+        0 4px 0 #101519,
+        0 5px 0 #3a4347,
+        0 18px 36px -18px #000e;
+    }
+
+    .stage::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      pointer-events: none;
+      width: 260px;
+      height: 260px;
+      right: -100px;
+      top: -130px;
+      border: 1px solid #cddbd81a;
+      border-radius: 46px;
+      transform: rotate(32deg);
+      box-shadow: 0 0 0 12px #d5e4df05, 0 0 0 26px #d5e4df04;
+    }
+
+    .map {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-height: 0;
+      margin: 14px 14px 0;
+      border: 1px solid #10161a;
+      border-radius: 12px;
+      background:
+        linear-gradient(#ffffff0a 1px, transparent 1px) 0 0 / 36px 36px,
+        linear-gradient(90deg, #ffffff0a 1px, transparent 1px) 0 0 / 36px 36px,
+        #141b20;
+      box-shadow: inset 0 3px 9px #0007, 0 1px 0 #ffffff0e;
+    }
+
+    .map svg { display: block; width: 100%; height: 100%; max-height: 100% }
+
+    .wire { fill: none; stroke: #46535a; stroke-width: 3; stroke-linecap: round }
+    .wire.live { stroke: var(--ink) }
+
+    .node rect { fill: #252e33; stroke: #55636a; stroke-width: 1.5; rx: 9 }
+    .node text { fill: var(--ink); font: 600 15px var(--text); text-anchor: middle }
+    .node .sub { fill: var(--muted); font-size: 12px; font-weight: 400 }
+    .node.alarm rect { fill: #3a1d1a; stroke: var(--alarm) }
+    .node.owner rect { stroke: var(--beacon) }
+    .node.owner .sub { fill: var(--beacon) }
+    .node.clear rect { stroke: var(--clear) }
+
+    .stamp { opacity: 0; pointer-events: none }
+    .stamp.show { opacity: 1 }
+    .stamp rect {
+      fill: var(--bg);
+      stroke: var(--alarm);
+      stroke-width: 3;
+    }
+    .stamp text {
+      fill: var(--alarm);
+      font: 800 20px var(--text);
+      text-anchor: middle;
+      dominant-baseline: central;
+    }
+
+    .story {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr);
+      grid-template-areas:
+        "progress progress"
+        "text tally"
+        "controls tally";
+      column-gap: 32px;
+      row-gap: 12px;
+      padding: 16px 26px 20px;
+    }
+    .progress { grid-area: progress }
+    .scene-text { grid-area: text }
+    .tally { grid-area: tally }
+    .controls { grid-area: controls; align-self: end }
+    .tally { align-self: center }
+
+    .progress-row { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px }
+
+    .scene-progress { display: flex; gap: 5px; margin-top: 10px }
+    .scene-progress span {
+      flex: 1;
+      height: 5px;
+      border-radius: 3px;
+      background: #11181c;
+      box-shadow: inset 0 1px 2px #0009, 0 1px 0 #ffffff12;
+    }
+    .scene-progress .past { background: #517b68 }
+    .scene-progress .current { background: #b4f2cb; box-shadow: 0 0 8px #9ce6b84d }
+
+    .story h2 {
+      font: 800 clamp(24px, min(2.6vw, 4.6vh), 38px)/1.25 var(--text);
+      letter-spacing: -.04em;
+      word-break: keep-all;
+    }
+    /* 장면마다 문장 길이가 달라도 무대 높이가 출렁이지 않도록 제목과 설명 영역의 높이를 확보한다. */
+    .scene-text { min-height: 10em }
+    .story h2.alarm { color: var(--alarm) }
+    .story h2.clear { color: var(--clear) }
+
+    .caption { margin-top: 8px; color: #c4ccd0; font-size: clamp(15px, 2vh, 17px); word-break: keep-all }
+
+    /* 가장 크게 기억될 요소: 접수한 알림과 누적 사건 */
+    .tally {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding-left: 24px;
+      border-left: 1px solid #ffffff1a;
+    }
+    .tally div { display: flex; flex-direction: column }
+    .tally span { color: var(--muted); font-size: 15px }
+    .tally b { font: 800 clamp(48px, min(6vw, 11vh), 100px)/.95 var(--text); font-variant-numeric: tabular-nums }
+    .tally .held b { color: var(--beacon) }
+    .tally .held span::after { content: " 그대로"; color: var(--beacon); font-weight: 700 }
+
+    .flash { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; border-radius: inherit }
+    .flash.alarm { box-shadow: inset 0 0 0 1px #ff5a4a88, inset 0 0 90px #ff5a4a26 }
+    .flash.clear { box-shadow: inset 0 0 0 1px #8fe0b077, inset 0 0 90px #8fe0b01f }
+
+    /* 조작 버튼: 1번 버전의 입체 버튼 */
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px }
+
+    button {
+      padding: 8px 16px;
+      color: var(--ink);
+      border: 1px solid #4d595e;
+      border-bottom-color: #242c30;
+      border-radius: 8px;
+      background: linear-gradient(#374248, #2b3439);
+      box-shadow: inset 0 1px 0 #ffffff12, 0 2px 0 #12181b;
+      font: 600 15px var(--text);
+      cursor: pointer;
+    }
+    #play {
+      min-width: 96px;
+      color: #14291e;
+      font-weight: 700;
+      border-color: #b7e5c8;
+      background: linear-gradient(#bce9cc, #94cfa9);
+      box-shadow: inset 0 1px 0 #ffffff55, 0 2px 0 #527961;
+    }
+    #reset { color: #b9c3c3; border-color: transparent; background: transparent; box-shadow: none }
+    button:disabled { opacity: .45; cursor: default }
+    button:focus-visible { outline: 3px solid white; outline-offset: 3px }
+    button:not(:disabled):active { translate: 0 1px }
+
+    /* 오른쪽 기록 칸: 사건 목록은 필요한 만큼, 처리 기록은 남은 높이를 쓴다. */
+    .rail {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 16px;
+      border: 1px solid #394349;
+      border-radius: 15px;
+      background: #1a2126;
+      box-shadow: inset 0 1px 0 #ffffff0a, 0 6px 16px -12px #000;
+    }
+    .panel h3 { padding-bottom: 10px; font-size: 16px }
+    .panel h3 small { color: var(--muted); font-size: 13px; font-weight: 500 }
+
+    .tray {
+      display: grid;
+      gap: 10px;
+      padding: 10px;
+      border: 1px solid #10161a;
+      border-radius: 11px;
+      background: #12191d;
+      box-shadow: inset 0 3px 7px #0005, 0 1px 0 #ffffff0e;
+    }
+    .tray > .empty { padding: 6px; color: var(--muted); font-size: 14px }
+
+    .case {
+      padding: 11px 13px;
+      border: 1px solid #4a555a;
+      border-bottom-color: #333d42;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #303a40, #252e33);
+      box-shadow: inset 0 1px 0 #ffffff12, 0 3px 0 #141a1d, 0 7px 11px -6px #000b;
+    }
+    .case.resolved { border-color: #343e43; background: #21282c; box-shadow: inset 0 1px 0 #ffffff08 }
+    .case h4 { margin: 0; font: 800 16px/1.4 var(--text); letter-spacing: -.03em }
+    .case h4 span { color: var(--muted); margin-right: 8px }
+
+    .case-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; color: var(--muted); font-size: 14px }
+
+    .badge {
+      padding: 2px 8px;
+      border: 1px solid;
+      border-radius: 5px;
+      box-shadow: inset 0 1px 0 #ffffff12;
+      font: 700 12px/1.5 var(--text);
+      letter-spacing: .02em;
+      white-space: nowrap;
+    }
+    .badge.open { color: #ffb379; background: #38271e; border-color: #795039 }
+    .badge.acknowledged { color: #f3da78; background: #332f1c; border-color: #6e6434 }
+    .badge.resolved { color: #c2cbc7; background: #282e2c; border-color: #525c57 }
+
+    .tag {
+      display: inline-block;
+      margin: 0;
+      padding: 2px 8px;
+      color: #c5d8e2;
+      border: 1px solid #3b505c;
+      border-radius: 4px;
+      background: #20303a;
+      font-size: 13px;
+    }
+
+    .log { min-height: 0; overflow-y: auto; list-style: none; padding: 0 }
+    .log li {
+      display: grid;
+      grid-template-columns: 52px 1fr;
+      align-items: baseline;
+      gap: 10px;
+      padding: 8px 0;
+      border-top: 1px solid #344047;
+      font-size: 14px;
+    }
+    .log li:first-child { border-top: 0 }
+    .log li:not(:first-child) span { color: var(--muted) }
+    .log b { color: var(--clear); font: 800 17px var(--text); font-variant-numeric: tabular-nums }
+    .log li.created b { color: var(--ink) }
+    .log li.denied b { color: var(--alarm) }
+    .log li.denied { border-top-color: #644544 }
+
+    /* 장면 전환은 요란하게 튀지 않고, 바뀐 곳만 천천히 물들도록 한다. */
+    @media (prefers-reduced-motion: no-preference) {
+      .scene-text { transition: opacity .28s ease }
+      .scene-text.fading { opacity: 0 }
+
+      .node rect, .node .sub, .wire { transition: fill .6s ease, stroke .6s ease }
+      .scene-progress span { transition: background-color .6s ease, box-shadow .6s ease }
+      .chapters li { transition: color .5s ease, background-color .5s ease, border-color .5s ease }
+      .story h2 { transition: color .5s ease }
+      .tally b, .tally span::after { transition: color .6s ease }
+
+      .stamp { transition: opacity .2s ease }
+
+      .flash { transition: opacity 1.2s ease }
+      .flash.go { opacity: 1; transition: opacity .35s ease }
+
+      .case.arrive { animation: arrive .7s ease both }
+      @keyframes arrive { from { opacity: 0; transform: translateY(6px) } }
+
+      .log li.fresh { animation: appear .6s ease both }
+      @keyframes appear { from { opacity: 0 } }
+
+      .tally b.bump { animation: count .6s ease }
+      @keyframes count { from { opacity: .25 } }
+    }
+
+    /* 좁거나 낮은 화면에서는 한 화면 고정을 풀고 위에서 아래로 쌓는다. */
+    @media (max-width: 1100px), (max-height: 620px) {
+      .board { height: auto; grid-template-rows: auto auto }
+      .main { grid-template-columns: 1fr }
+      .rail { grid-template-columns: 1fr 1fr; grid-template-rows: auto }
+      .map svg { height: auto }
+      .log { overflow: visible }
+    }
+
+    @media (max-width: 860px) {
+      .board { padding: 20px 16px 32px }
+      .rail { grid-template-columns: 1fr }
+      .masthead { flex-direction: column; align-items: flex-start }
+      .chapters { flex-wrap: wrap }
+      .story { grid-template-columns: 1fr; grid-template-areas: "progress" "text" "tally" "controls"; padding: 18px }
+      .tally { padding: 12px 0 0; border-left: 0; border-top: 1px solid #ffffff1a }
+      .scene-text { min-height: 0 }
+    }
+    @media (max-width: 600px) {
+      .map svg { max-width: 390px; margin-inline: auto }
+      .node text { font-size: 18px }
+      .node .sub { font-size: 15px }
+      .stamp text { font-size: 18px }
+    }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <header class="masthead">
+      <div>
+        <h1>Incident Desk 상황판</h1>
+        <p>결제 환불 장애 시나리오 재현 (예시 데이터, 실제 API의 201·200·403 규칙을 따름)</p>
+      </div>
+      <ol class="chapters" id="chapters" aria-label="진행 단계"></ol>
+    </header>
+
+    <div class="main">
+    <section class="stage" aria-label="시나리오 재생">
+      <div class="map">
+        <svg viewBox="0 0 600 340" role="img" aria-label="감시 시스템, Incident Desk, 당직자 두 명을 잇는 요청 흐름">
+          <path id="wire-monitor" class="wire" d="M150 170 H232" />
+          <path id="wire-one" class="wire" d="M368 152 C 420 150, 430 96, 462 94" />
+          <path id="wire-two" class="wire" d="M368 188 C 420 190, 430 244, 462 246" />
+          <g class="node" id="node-monitor" transform="translate(20 132)">
+            <rect width="130" height="76" />
+            <text x="65" y="34">감시 시스템</text>
+            <text class="sub" x="65" y="56">payment-api</text>
+          </g>
+          <g class="node" id="node-desk" transform="translate(232 120)">
+            <rect width="136" height="100" />
+            <text x="68" y="44">Incident Desk</text>
+            <text class="sub" x="68" y="66">API 서버</text>
+          </g>
+          <g class="node" id="node-one" transform="translate(462 58)">
+            <rect width="118" height="72" />
+            <text x="59" y="32">oncall-01</text>
+            <text class="sub" x="59" y="54">당직자</text>
+          </g>
+          <g class="node" id="node-two" transform="translate(462 210)">
+            <rect width="118" height="72" />
+            <text x="59" y="32">oncall-02</text>
+            <text class="sub" x="59" y="54">당직자</text>
+          </g>
+          <g id="pulses"></g>
+          <g id="stamp" class="stamp" aria-hidden="true">
+            <rect x="-58" y="-21" width="116" height="42" rx="7" />
+            <text x="0" y="0">403 거절</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="story">
+        <div class="progress">
+          <div class="progress-row"><span id="scene-no"></span></div>
+          <div class="scene-progress" id="scene-progress" aria-hidden="true"></div>
+        </div>
+        <div class="scene-text" id="scene-text" aria-live="polite" aria-atomic="true">
+          <h2 id="headline"></h2>
+          <p class="caption" id="caption"></p>
+        </div>
+        <div class="tally">
+          <div id="tally-events"><span>접수한 알림</span><b id="events">0</b></div>
+          <div id="tally-incidents"><span>누적 사건</span><b id="incidents">0</b></div>
+        </div>
+        <div class="controls">
+          <button type="button" id="play">재생</button>
+          <button type="button" id="prev">이전 장면</button>
+          <button type="button" id="next">다음 장면</button>
+          <button type="button" id="reset">처음부터</button>
+        </div>
+      </div>
+
+      <div class="flash alarm" id="flash-alarm"></div>
+      <div class="flash clear" id="flash-clear"></div>
+    </section>
+
+    <aside class="rail">
+      <section class="panel">
+        <h3>사건 목록</h3>
+        <div class="tray" id="cases"></div>
+      </section>
+      <section class="panel">
+        <h3>처리 기록 <small>예시 HTTP 응답</small></h3>
+        <ol class="log" id="log"></ol>
+      </section>
+    </aside>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    const chapters = ["접수", "대응", "반복 알림", "권한 확인", "해결", "재발"];
+
+    // wire: 신호가 지나가는 선(monitor | one | two), tone: 신호 색, effect: 화면 연출
+    const scenes = [
+      {
+        chapter: 0,
+        title: "환불 실패 알림이 들어왔습니다",
+        caption: "payment-api에서 환불 실패를 감지했습니다. 대응 중인 사건이 없어 사건 #1을 열었습니다.",
+        code: 201, log: "알림 #1 접수, 사건 #1 생성",
+        incident: 1, event: 1, status: "OPEN",
+        wire: "monitor", tone: "alarm", effect: "alarm"
+      },
+      {
+        chapter: 1,
+        title: "oncall-01이 사건을 맡았습니다",
+        caption: "당직자가 사건 #1을 자기에게 배정합니다. 이제 이 사건을 바꿀 수 있는 사람은 oncall-01뿐입니다.",
+        code: 200, log: "oncall-01, 사건 #1 배정",
+        incident: 1, owner: "oncall-01",
+        wire: "one", tone: "ink"
+      },
+      {
+        chapter: 1,
+        title: "대응을 시작했습니다",
+        caption: "사건 #1이 확인 상태로 바뀝니다. 해결될 때까지 같은 장애 알림은 이 사건에 모입니다.",
+        code: 200, log: "oncall-01, 사건 #1 확인",
+        incident: 1, status: "ACKNOWLEDGED",
+        wire: "one", tone: "ink"
+      },
+      {
+        chapter: 2,
+        title: "같은 장애가 또 울렸습니다",
+        caption: "두 번째 알림입니다. 알림은 2건으로 늘지만 사건은 새로 열지 않고 #1에 붙입니다.",
+        code: 200, log: "알림 #2 접수, 사건 #1에 연결",
+        incident: 1, event: 2,
+        wire: "monitor", tone: "alarm", held: true
+      },
+      {
+        chapter: 3,
+        title: "다른 당직자는 닫을 수 없습니다",
+        caption: "oncall-02가 사건 #1을 해결하려 했지만, 담당자가 아니라서 서버가 거절합니다. 사건 상태는 그대로입니다.",
+        code: 403, log: "oncall-02, 사건 #1 해결 시도 거절",
+        incident: 1,
+        wire: "two", tone: "alarm", blocked: true
+      },
+      {
+        chapter: 4,
+        title: "담당자가 사건을 해결했습니다",
+        caption: "oncall-01의 해결 요청은 받아들여집니다. 사건 #1이 닫힙니다.",
+        code: 200, log: "oncall-01, 사건 #1 해결",
+        incident: 1, status: "RESOLVED",
+        wire: "one", tone: "clear", effect: "clear"
+      },
+      {
+        chapter: 5,
+        title: "해결 뒤 재발은 새 사건입니다",
+        caption: "같은 장애가 다시 울렸습니다. 사건 #1은 이미 닫혔으므로 사건 #2를 새로 엽니다.",
+        code: 201, log: "알림 #3 접수, 사건 #2 생성",
+        incident: 2, event: 3, status: "OPEN",
+        wire: "monitor", tone: "alarm", effect: "alarm"
+      }
+    ];
+
+    const intro = {
+      title: "알림 세 번, 사건은 몇 건일까요?",
+      caption: "결제 서비스에서 환불 실패 알림이 세 번 들어옵니다. 재생을 누르면 Incident Desk가 이 알림들을 어떻게 사건으로 묶는지 봅니다."
+    };
+
+    const tones = { alarm: "#ff5a4a", ink: "#f4f3ec", clear: "#8fe0b0" };
+    const labels = { OPEN: "열림", ACKNOWLEDGED: "대응 중", RESOLVED: "해결됨" };
+    const $ = id => document.getElementById(id);
+    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let position = 0;
+    let timer = null;
+
+    function el(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function replay(node, className) {
+      node.classList.remove(className);
+      void node.offsetWidth;
+      node.classList.add(className);
+    }
+
+    function stateOf(played) {
+      const cases = new Map();
+      let events = 0;
+      for (const step of played) {
+        if (step.code === 403) continue;
+        if (!cases.has(step.incident)) cases.set(step.incident, { owner: null, status: "OPEN", events: [] });
+        const record = cases.get(step.incident);
+        if (step.owner) record.owner = step.owner;
+        if (step.status) record.status = step.status;
+        if (step.event) { record.events.push(step.event); events++; }
+      }
+      return { cases, events };
+    }
+
+    function renderChapters(current) {
+      $("chapters").replaceChildren(...chapters.map((name, index) => {
+        const item = el("li", name);
+        if (current && index < current.chapter) item.className = "done";
+        if (current && index === current.chapter) item.className = "now";
+        return item;
+      }));
+    }
+
+    function renderProgress() {
+      $("scene-no").textContent = position ? `장면 ${position} / ${scenes.length}` : "시작 전";
+      $("scene-progress").replaceChildren(...scenes.map((_, index) => {
+        const segment = el("span");
+        if (index + 1 === position) segment.className = "current";
+        else if (index + 1 < position) segment.className = "past";
+        return segment;
+      }));
+    }
+
+    function renderMap(current, cases, animate) {
+      const first = cases.get(1);
+      const owner = first && first.status !== "RESOLVED" ? first.owner : null;
+      $("node-monitor").classList.toggle("alarm", current?.wire === "monitor");
+      $("node-one").classList.toggle("owner", owner === "oncall-01");
+      $("node-two").classList.toggle("alarm", Boolean(current?.blocked));
+      $("node-desk").classList.toggle("clear", current?.effect === "clear");
+      for (const name of ["monitor", "one", "two"]) {
+        $(`wire-${name}`).classList.toggle("live", current?.wire === name);
+      }
+      $("stamp").classList.toggle("show", Boolean(current?.blocked));
+
+      $("pulses").replaceChildren();
+      if (!current || !animate || reduceMotion) return;
+
+      // 알림은 감시 시스템에서 서버로, 당직자 요청은 당직자에서 서버로 흐른다.
+      const ns = "http://www.w3.org/2000/svg";
+      const dot = document.createElementNS(ns, "circle");
+      dot.setAttribute("r", "7");
+      dot.setAttribute("fill", tones[current.tone]);
+      const motion = document.createElementNS(ns, "animateMotion");
+      const fromOperator = current.wire !== "monitor";
+      const end = current.blocked ? "0.6" : "0";
+      for (const [key, value] of Object.entries({
+        dur: "1.3s", fill: "freeze", begin: "indefinite", calcMode: "spline",
+        keyTimes: "0;1", keySplines: ".4 0 .2 1", keyPoints: fromOperator ? `1;${end}` : "0;1"
+      })) motion.setAttribute(key, value);
+      const mpath = document.createElementNS(ns, "mpath");
+      mpath.setAttribute("href", `#wire-${current.wire}`);
+      motion.append(mpath);
+      dot.append(motion);
+      $("pulses").append(dot);
+      motion.beginElement();
+    }
+
+    function renderCases(cases, arriving) {
+      const cards = [...cases].reverse().map(([id, record]) => {
+        const card = el("article", undefined, "case");
+        if (record.status === "RESOLVED") card.classList.add("resolved");
+        if (id === arriving) card.classList.add("arrive");
+
+        const title = el("h4");
+        title.append(el("span", `#${id}`), "결제 환불 실패");
+
+        const meta = el("p", undefined, "case-meta");
+        meta.append(
+          el("span", `${labels[record.status]} ${record.status}`, `badge ${record.status.toLowerCase()}`),
+          el("span", `담당 ${record.owner ?? "없음"}`),
+          ...record.events.map(n => el("span", `알림 #${n}`, "tag"))
+        );
+
+        card.append(title, meta);
+        return card;
+      });
+      if (!cards.length) cards.push(el("p", "아직 열린 사건이 없습니다.", "empty"));
+      $("cases").replaceChildren(...cards);
+    }
+
+    function renderLog(played, animate) {
+      const rows = played.slice().reverse().map((step, index) => {
+        const row = el("li");
+        if (step.code === 403) row.classList.add("denied");
+        if (step.code === 201) row.classList.add("created");
+        if (animate && index === 0) row.classList.add("fresh");
+        row.append(el("b", String(step.code)), el("span", step.log));
+        return row;
+      });
+      if (!rows.length) {
+    const row = el("li");
+    const message = el("span", "아직 요청이 없습니다.");
+      message.style.gridColumn = "1 / -1";
+       row.append(message);
+       rows.push(row);
+}
+      $("log").replaceChildren(...rows);
+    }
+
+    function swapText(current, animate) {
+      clearTimeout(swapText.pending);
+      const apply = () => {
+        $("headline").textContent = current ? current.title : intro.title;
+        $("headline").className = current?.code === 403 || current?.effect === "alarm" ? "alarm"
+          : current?.effect === "clear" ? "clear" : "";
+        $("caption").textContent = current ? current.caption : intro.caption;
+        $("scene-text").classList.remove("fading");
+      };
+      if (!animate || reduceMotion) { apply(); return; }
+      $("scene-text").classList.add("fading");
+      swapText.pending = setTimeout(apply, 280);
+    }
+
+    function layoutRequestMap(compact) {
+      const svg = document.querySelector(".map svg");
+      svg.setAttribute("viewBox", compact ? "0 0 320 332" : "0 0 600 340");
+
+      const positions = compact
+        ? { monitor: [95, 8], desk: [92, 109], one: [12, 252], two: [190, 252] }
+        : { monitor: [20, 132], desk: [232, 120], one: [462, 58], two: [462, 210] };
+
+      for (const [name, [x, y]] of Object.entries(positions)) {
+        $(`node-${name}`).setAttribute("transform", `translate(${x} ${y})`);
+      }
+
+      const paths = compact
+        ? {
+            monitor: "M160 84 V109",
+            one: "M122 209 C122 234 71 226 71 252",
+            two: "M198 209 C198 234 249 226 249 252"
+          }
+        : {
+            monitor: "M150 170 H232",
+            one: "M368 152 C420 150 430 96 462 94",
+            two: "M368 188 C420 190 430 244 462 246"
+          };
+
+      for (const [name, path] of Object.entries(paths)) {
+        $(`wire-${name}`).setAttribute("d", path);
+      }
+
+      $("stamp").setAttribute("transform",
+        compact ? "translate(268 230) scale(.78)" : "translate(398 274)");
+    }
+
+    const compactMap = matchMedia("(max-width: 600px)");
+    layoutRequestMap(compactMap.matches);
+    compactMap.addEventListener("change", event => layoutRequestMap(event.matches));
+
+    function renderButtons() {
+      const finished = position === scenes.length;
+      $("prev").disabled = position === 0;
+      $("next").disabled = finished;
+      $("play").textContent = timer !== null ? "일시정지" : finished ? "다시 재생" : "재생";
+    }
+
+    function render(animate = false) {
+      const played = scenes.slice(0, position);
+      const current = played.at(-1);
+      const { cases, events } = stateOf(played);
+      const before = { events: Number($("events").textContent), incidents: Number($("incidents").textContent) };
+
+      renderChapters(current);
+      renderProgress();
+      swapText(current, animate);
+      $("events").textContent = String(events);
+      $("incidents").textContent = String(cases.size);
+      $("tally-incidents").classList.toggle("held", Boolean(current?.held));
+
+      renderMap(current, cases, animate);
+      renderCases(cases, animate && current?.code === 201 ? current.incident : null);
+      renderLog(played, animate);
+      renderButtons();
+
+      $("flash-alarm").classList.toggle("go", current?.effect === "alarm");
+      $("flash-clear").classList.toggle("go", current?.effect === "clear");
+      if (animate && !reduceMotion) {
+        if (events !== before.events) replay($("events"), "bump");
+        if (cases.size !== before.incidents) replay($("incidents"), "bump");
+      }
+    }
+
+    function stop() {
+      clearInterval(timer);
+      timer = null;
+    }
+
+    function go(next, animate) {
+      position = Math.max(0, Math.min(next, scenes.length));
+      if (position === scenes.length) stop();
+      render(animate);
+    }
+
+    function play() {
+      if (timer !== null) { stop(); renderButtons(); return; }
+      if (position === scenes.length) go(0, false);
+      timer = setInterval(() => go(position + 1, true), 4500);
+      go(position + 1, true);
+    }
+
+    $("play").addEventListener("click", play);
+    $("next").addEventListener("click", () => { stop(); go(position + 1, true); });
+    $("prev").addEventListener("click", () => { stop(); go(position - 1, false); });
+    $("reset").addEventListener("click", () => { stop(); go(0, false); });
+
+    document.addEventListener("keydown", event => {
+      if (event.key === " " && event.target.closest("button")) return;
+      if (event.key === " ") { event.preventDefault(); play(); }
+      if (event.key === "ArrowRight") { stop(); go(position + 1, true); }
+      if (event.key === "ArrowLeft") { stop(); go(position - 1, false); }
+    });
+
+    render();
+  </script>
+</body>
+</html>
