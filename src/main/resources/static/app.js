@@ -181,9 +181,12 @@ async function renderDetail() {
   const id = state.selectedId;
   if (!id) return;
 
-  box.replaceChildren(
-    el("p", { className: "empty", text: `사건 #${id} 불러오는 중…` })
-  );
+  if (box.dataset.incidentId === String(id)) {
+    box.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+  } else {
+    delete box.dataset.incidentId;
+    box.replaceChildren(el("p", { className: "empty", text: `사건 #${id} 불러오는 중…` }));
+  }
 
   const headers = asOperator(current());
   const detail = await call(`사건 #${id} 조회`, `/api/incidents/${id}`, { headers });
@@ -192,6 +195,7 @@ async function renderDetail() {
   if (request !== detailRequest) return;
 
   if (!detail) {
+    delete box.dataset.incidentId;
     box.replaceChildren(el("p", { className: "empty", text: "사건을 불러오지 못했습니다." }));
     return;
   }
@@ -239,6 +243,7 @@ async function renderDetail() {
     }),
   );
 
+  box.dataset.incidentId = String(id);
   box.replaceChildren(
     head,
     meta,
