@@ -6,6 +6,8 @@
 
 **Java 21 · Spring Boot 4.2.0 · MySQL 8.0.46 · Docker Compose · GitHub Actions**
 
+[직접 재생해 보기](https://01haneul.github.io/incident-desk/replay.html) · 서버 설치 없이 결제 환불 장애의 접수부터 해결 후 재발까지 살펴볼 수 있습니다.
+
 [실제 시연 결과](#실제-시연-결과) · [핵심 설계](#핵심-설계) · [코드 읽기](#코드-읽기) · [로컬 실행](#로컬-실행) · [API 문서](docs/api.md)
 
 ![결제 환불 장애 대응 시연](docs/media/incident-desk.gif)
@@ -132,6 +134,7 @@ docker compose ps
 ```powershell
 .\gradlew.bat bootRun
 ```
+서버가 시작되면 브라우저에서 [로컬 API 시연 화면](http://127.0.0.1:8081/)을 여세요. 운영자 토큰으로 사건을 조회하고, 이벤트 접수 API 키로 장애 알림을 보낼 수 있습니다.
 
 `Started IncidentDeskApplication` 로그를 확인한 뒤, 프로젝트 폴더에서 **두 번째 PowerShell**을 열어 실행합니다.
 
