@@ -91,7 +91,7 @@
 현재 확인한 결과:
 
 - 사용자 PC의 Docker MySQL 기동과 초기화: 통과
-- Docker DB 대상 전체 테스트 108건: 통과
+- 변경 전 로컬 검사에서 108건 통과. [2026-12-03 CI](https://github.com/01haneul/incident-desk/actions/runs/47025069210)에서는 123건 통과(실패·오류·건너뜀 0).
 - GitHub Actions의 초기화·서식 검사·전체 테스트: 통과
 
 현재 인증 구성에서 실제 HTTP 응답과 개발 DB의 사건·이력·알림 등록 결과를 대조했다. 상세 결과는 [검증 기록 8절](verification.md#8-2026-12-01-실제-http-전체-시연)에 있다.

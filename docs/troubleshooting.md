@@ -46,7 +46,7 @@
 
 ### 선택과 구현
 
-OPEN일 때만 incident_key를 갖는 생성 컬럼과 서비스·생성 컬럼의 유니크 인덱스를 사용한다.
+004에서는 OPEN 사건에만 연결 키를 부여했다. 010부터는 OPEN과 ACKNOWLEDGED 사건이 연결 키를 유지하며, 같은 서비스·키에 미해결 사건을 최대 한 건으로 제한한다.
 
 유니크 충돌에 해당하는 경우에만 실패한 저장을 롤백하고 새 트랜잭션에서 한 번 재시도한다.
 
@@ -60,7 +60,7 @@ OPEN일 때만 incident_key를 갖는 생성 컬럼과 서비스·생성 컬럼�
 
 ### 한계와 증거
 
-연결 대상은 OPEN이다. ACKNOWLEDGED·RESOLVED 사건의 후속 알림까지 묶는 정책은 포함하지 않는다.
+담당자가 확인한 뒤 들어온 반복 알림도 기존 사건에 연결한다. 해결하면 연결 키가 해제되고, 이후 재발한 장애는 새 사건이 된다.
 
 - [동시 사건 연결 검사](../src/test/java/io/github/haneul/incidentdesk/event/EventIngestionServiceGroupingConcurrencyTests.java)
 - [기존 사건 보존 검사](../src/test/java/io/github/haneul/incidentdesk/event/ExistingIncidentRollbackTests.java)

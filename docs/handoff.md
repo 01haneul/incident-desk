@@ -1,6 +1,6 @@
 # Incident Desk 인수인계
 
-최종 갱신일: 2026-12-01
+최종 갱신일: 2026-12-03
 
 ## 1. 현재 상태
 
@@ -10,7 +10,7 @@
 - 선점 커밋·HTTP 전송·결과 저장 분리와 만료 복구 구현
 - 상태 enum과 단일 접수 메서드로 코드 정리
 - Docker MySQL 초기화와 GitHub Actions 구성
-- 사용자 PC의 Docker DB 대상 전체 테스트 108건 통과
+- 변경 전 로컬 검사에서 108건 통과. [2026-12-03 CI](https://github.com/01haneul/incident-desk/actions/runs/47025069210)에서는 123건 통과(실패·오류·건너뜀 0).
 - GitHub Actions 최초 실행과 핵심 문서 변경 후 실행 통과
 
 현재 인증 구성에서 실제 HTTP 시연을 완료했다. 확인한 범위는 9절에 정리했다.

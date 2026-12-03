@@ -66,14 +66,15 @@ async function call(label, path, { method = "GET", body, headers = {} } = {}) {
   }
 
   let response;
+  let text;
   try {
     response = await fetch(path, init);
+    text = await response.text();
   } catch {
     log(label, { ok: false, status: "네트워크 오류" }, null);
     return null;
   }
 
-  const text = await response.text();
   let data = null;
   try {
     data = text ? JSON.parse(text) : null;
@@ -248,7 +249,7 @@ async function renderDetail() {
     head,
     meta,
     actions,
-    el("h2", { text: "대응 이력" }),
+    el("h2", { text: "대응 이력 (오래된 순 최대 50건)" }),
     history?.length ? timeline : el("p", {
       className: "empty",
       text: history === null ? "이력을 불러오지 못했습니다." : "아직 이력이 없습니다.",
